@@ -13,7 +13,7 @@ INK,MINT,TEAL,OR,CR,MUT=(24,27,43),(70,214,178),(63,199,164),(255,167,92),(255,2
 CARDS={'split':('left','right'),'list':('title','items'),'check':('title','items'),'terminal':('lines',),'big':('value','label'),'chat':('prompt',),'compare':('left','right','left_items','right_items'),'wave':('title',),'render':()}
 def die(s):sys.exit('ОШИБКА: '+s)
 EMO={'human':'happy joy think surprised doubt sad wink shy pout smug'.split(),'robot':'happy joy think surprised doubt sad wink'.split()}
-GES={'human':'open shrug point wave chin fists hands cross cheeks'.split(),'robot':'open open2 shrug point wave hands count1 count2 count3'.split()}
+GES={'human':'wag hair clap open shrug point wave chin fists hands cross cheeks'.split(),'robot':'open open2 shrug point wave hands count1 count2 count3'.split()}
 def load_ep(i):
     e=json.load(open(f'episodes/{i}.json'));c=None
     if not(0<len(e['title'])<=100):die('title: от 1 до 100 знаков')
@@ -32,6 +32,34 @@ def load_ep(i):
         l['_c']=c
     return e
 # ---------- голос ----------
+def align(y,sr,x):
+    """где в записи звучит каждая буква: [[начало, конец, звук, громкость], ...] в секундах"""
+    C={**dict.fromkeys('аяоёуюиыэе','v'),**dict.fromkeys('сзшжщчцфх','f'),**dict.fromkeys('птк','s'),**dict.fromkeys('бвгдлмнрй','n')};S=[]
+    for c in x.lower().replace('*',''):
+        k=C.get(c) or ('p' if c in '.,:!?;—–' else 'n' if c.isalnum() else None)
+        if k and not(k=='p' and S and S[-1][1]=='p'):S.append((c if k!='p' else '_',k))
+    while S and S[-1][1]=='p':S.pop()
+    h=sr//100;w=h*3;T=max(1,(len(y)-w)//h);fr=np.stack([y[i*h:i*h+w] for i in range(T)])*np.hanning(w);P=abs(np.fft.rfft(fr))**2;q=np.fft.rfftfreq(w,1/sr)
+    E=np.log10(P.sum(1)+1e-9);lo,hi=np.percentile(E,5),np.percentile(E,92);e=((E-max(lo,hi-4))/(hi-max(lo,hi-4)+1e-6)).clip(0,1);r=(P[:,q>3800].sum(1)/(P.sum(1)+1e-9)).clip(0,1)**.5;N=len(S)
+    if N<2 or T<N+2:return [[i*len(y)/sr/N,(i+1)*len(y)/sr/N,c,1] for i,(c,_) in enumerate(S)]
+    K={'v':(1-e)*2.2+r*1.6,'f':(1-r)*1.5+e*.2,'s':e*1.3,'n':abs(e-.6)*1.2+r*1.2,'p':e*3.5};wt=np.array([{'v':1.5,'f':1.15,'s':.95,'n':.8,'p':0}[k] for _,k in S])
+    # длительности: у каждого звука есть обычная длина, отклоняться от неё «дорого»; тишина достаётся паузам
+    M=60;q=e<.12;sil=0;i=0
+    while i<T:
+        j=i
+        while j<T and q[j]:j+=1
+        if j-i>=12:sil+=j-i
+        i=max(j,i+1)
+    sc=max(3,T-sil)/max(wt.sum(),1);ds=np.arange(1,M+1);G=np.full(T+1,1e9);G[0]=0;B=[]
+    for n,(_,k) in enumerate(S):
+        cs=np.r_[0,np.cumsum(K[k])];dc=.004*ds if k=='p' else 2.2*np.log(ds/max(2.5,wt[n]*sc))**2+(ds<3)*2.
+        H=np.full(T+1,1e9);A=np.zeros(T+1,int)
+        for t in range(1,T+1):
+            m=min(M,t);c=G[t-ds[:m]]+cs[t]-cs[t-ds[:m]]+dc[:m];j=int(c.argmin());H[t]=c[j];A[t]=t-ds[j]
+        G=H;B.append(A)
+    b=[0]*(N+1);b[N]=T
+    for n in range(N-1,0,-1):b[n]=int(B[n][b[n+1]])
+    return [[round((b[i]+(1 if i else 0))/100,3),round((b[i+1]+1)/100,3),k,round(float(e[b[i]:max(b[i]+1,b[i+1])].max()),2)] for i,(k,_) in enumerate(S)]
 def soft(y,sr):
     """мягче и воздушнее: меньше резкости на 2,5-5 кГц, чуть больше верха"""
     f=np.fft.rfft(y);h=np.fft.rfftfreq(len(y),1/sr);g=-3.2*np.exp(-((np.log2(h+1)-np.log2(3500))/.55)**2)+2.5/(1+np.exp(-(h-8500)/900))+1*np.exp(-((np.log2(h+1)-np.log2(350))/.7)**2)
@@ -71,7 +99,7 @@ def voice(e,d):
     t=.35;au=[];bad=[]
     for i,l in enumerate(L):
         q,y,SR,h=A[i];k=np.where(abs(y)>.015)[0];y=y[max(0,k[0]-1200):k[-1]+3000];y=soft(y,SR) if l['who']=='human' else y;y=y*(.1*mood(l)[2]/np.sqrt(np.mean(y[abs(y)>.02]**2)))
-        l['t0'],l['t1']=t,t+len(y)/SR;au.append((t,y));t=l['t1']+.22
+        l['t0'],l['t1']=t,t+len(y)/SR;l['ph']=[[round(a+t,3),round(b+t,3),c,g] for a,b,c,g in align(y,SR,l.get('say') or l['text'])];au.append((t,y));t=l['t1']+.22
         print(('!! ' if q<.75 else '   ')+f'{q:.2f} {l["text"]} => {h}')
         if q<.75:bad.append(i)
     D=t+1;z=np.zeros(int(D*SR)+SR)

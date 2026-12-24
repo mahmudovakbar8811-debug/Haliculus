@@ -10,14 +10,12 @@ class Sp{constructor(x=0,f=3,d=.7){this.x=x;this.v=0;this.f=f;this.d=d}to(g){con
 class Sp3{constructor(p,f=3,d=.8){this.a=[p.x,p.y,p.z].map(x=>new Sp(x,f,d))}to(p){return V(this.a[0].to(p.x),this.a[1].to(p.y),this.a[2].to(p.z))}}
 // ---------- разбор реплик ----------
 let TL,cur=0;
-const VOW={а:'a',я:'a',о:'o',ё:'o',у:'u',ю:'u',и:'i',ы:'i',э:'e',е:'e'};
+// форма рта для каждого звука: a i u e o, up уголки, press сжатые губы
+const VIS={а:{a:1},я:{a:.85,i:.2},о:{o:1},ё:{o:.95},у:{u:1},ю:{u:.9,i:.1},и:{i:.95},ы:{i:.6,e:.35},э:{e:.95,a:.12},е:{e:.75,i:.25},й:{i:.5},м:{press:1},п:{press:1},б:{press:1},ф:{press:.45,i:.22},в:{press:.4,i:.22},с:{i:.52},з:{i:.52},ц:{i:.48},ш:{u:.55,e:.18},ж:{u:.55,e:.18},щ:{u:.42,i:.25},ч:{u:.4,i:.22},л:{a:.26,e:.12},н:{e:.2,a:.1},т:{i:.26,a:.06},д:{e:.24,a:.08},р:{e:.3,o:.1},к:{a:.18,e:.1},г:{a:.2},х:{a:.26},_:{}};
 function plan(L){
   let hq=0,hs=0,rb=0;
   L.forEach((l,i)=>{
-    const raw=(l.say||l.text),tx=l.text.replace(/\*/g,''),low=tx.toLowerCase(),q=/\?\s*$/.test(tx),last=!L.slice(i+1).some(x=>x.who===l.who),D=l.t1-l.t0;
-    // звуки: гласные открывают рот, м/п/б смыкают губы
-    const ch=[...raw.replace(/\*/g,'').toLowerCase()],w=ch.map(c=>VOW[c]?1.5:/[а-яa-z0-9]/.test(c)?.75:/[.,:!?;—–-]/.test(c)?1.6:.35),S=w.reduce((a,b)=>a+b,0);let x=0;l.ph=[];
-    ch.forEach((c,k)=>{const a=l.t0+x/S*D;x+=w[k];l.ph.push([a,l.t0+x/S*D,VOW[c]||(/[мпб]/.test(c)?'m':'-')])});
+    const tx=l.text.replace(/\*/g,''),low=tx.toLowerCase(),q=/\?\s*$/.test(tx),last=!L.slice(i+1).some(x=>x.who===l.who),D=l.t1-l.t0;
     // ударные места: слова в звёздочках и начала фраз
     l.beats=[];let n=0,st=l.text.replace(/\*/g,'').length||1;for(const m of l.text.matchAll(/\*|(?:^|[.!?:]\s+)(?=\S)/g)){n=[...l.text.slice(0,m.index+m[0].length)].filter(c=>c!=='*').length;l.beats.push(l.t0+D*n/st)}
     l.beats=l.beats.filter((b,k,a)=>k===0||b-a[k-1]>.45);
@@ -30,14 +28,16 @@ function plan(L){
       const k=rb++%5;if(last&&!l.emo)l.emo=['happy','joy'];l.emo=l.emo||(neg?['doubt','happy']:[['happy','surprised'],['happy','happy'],['surprised','joy'],['think','happy'],['happy','wink']][k]);
       l.ges=l.ges||(num?'count'+num:last?'wave':neg?'shrug':['open','point','hands','open2','point'][k]);
     }
+    if(l.who==='human'&&D>1.5){l.ges2=l.ges2||{open:'point',shrug:'open',point:'wag',wave:'cheeks',chin:'wag',fists:'clap',hands:'open',cross:q?'point':'hair',cheeks:'hands',wag:'open',hair:'open',clap:'fists'}[l.ges];const m=l.t0+D*.52,c=l.beats.filter(x=>x>l.t0+D*.35&&x<l.t0+D*.75);l.tg=c.length?c.reduce((a,b)=>abs(b-m)<abs(a-m)?b:a)-.12:m}
     if(typeof l.emo==='string')l.emo=[l.emo,l.emo];
   });
 }
 function mood(l,t){const D=l.t1-l.t0,k=sm((t-l.t0-D*.55)/.35);return{a:l.emo[0],b:l.emo[1],k}}
-function mouth(l,t,r){ // веса форм рта
-  const o={a:0,i:0,u:0,e:0,o:0};if(t<l.t0-.05||t>l.t1+.05)return o;const g=cl((r-.015)/.07);
-  for(const[a,b,c]of l.ph){if(b<t-.09||a>t+.09)continue;const m=(a+b)/2,k=exp(-Math.pow((t-m)/.062,2));if(o[c]!==undefined)o[c]=max(o[c],k);else if(c==='m')for(const v in o)o[v]*=1-.9*k}
-  const s=o.a+o.i+o.u+o.e+o.o;for(const v in o)o[v]*=(.35+.65*g)*(g>0?1:0)/max(1,s*.9);return o}
+function mouth(l,t,r){ // соседние звуки перетекают друг в друга, губы чуть опережают голос
+  const o={a:0,i:0,u:0,e:0,o:0,press:0};if(t<l.t0-.10||t>l.t1+.10||!l.ph)return o;const q=t+.035;let S=.0001;
+  l.ph.forEach(([a,b,c,g],k)=>{const d=max(0,a-q,q-b);if(d>.13)return;const v=VIS[c]||{e:.2},vow='аяоёуюиыэе'.includes(c),lab='мпб'.includes(c),w=exp(-Math.pow(d/(vow?.045:lab?.034:.030),2))*(lab?2.4:vow?1.15:.9)*(c==='_'?.8:1),m=vow?(.62+.50*g)*(1+.16*sin(k*2.4)):1;S+=w;for(const x in v)o[x]+=v[x]*w*m});
+  const e=min(1,S/.5);for(const x in o)o[x]*=e/S;return o}
+function mouthOpen(l,t){const m=mouth(l,t,1);return m.a+m.o*.6+m.e*.4-.35}
 function beat(l,t){let y=0;for(const b of l.beats){const x=t-b;if(x>-.12&&x<.6)y+=sin(PI*cl((x+.12)/.5))*exp(-max(0,x)*2)}return y}
 function blinks(seed){const r=rng(seed),a=[];let t=.9;while(t<80){a.push(t);if(r()<.22)a.push(t+.26);t+=1.5+r()*2.6}return t=>{let y=0;for(const b of a){const x=t-b;if(x>-.07&&x<.16)y=max(y,x<0?sm(1+x/.07):sm(1-(x-.03)/.13))}return y}}
 function gaze(seed){const r=rng(seed),a=[];let t=0;while(t<80){a.push([t,r()<.55?0:(r()*2-1),r()<.55?0:(r()*2-1)]);t+=.7+r()*1.6}return t=>{let g=a[0];for(const q of a)if(q[0]<=t)g=q;return g}}
@@ -52,13 +52,16 @@ const REST={p:[.22,-.88,.16],f:[.15,-1,.12],n:[-1,0,.1],c:RL};
 const GES={
   open:t=>({R:{p:[.12,.10+.03*sin(t*3),.50],f:[.55,.95,.25],n:[-.15,.2,1],c:OP}}),
   shrug:t=>({R:{p:[.05,.05,.46],f:[.60,.9,.2],n:[-.1,.5,.8],c:OP},L:{p:[.05,.05,.46],f:[.60,.9,.2],n:[-.1,.5,.8],c:OP}}),
-  point:t=>({R:{p:[.08,.15+.03*sin(t*4),.48],f:[.10,1,.12],n:[-.25,0,1],c:PT}}),
+  point:t=>({R:{p:[.23,.06+.03*sin(t*4),.44],f:[.10,1,.12],n:[-.25,0,1],c:PT}}),
   wave:t=>({R:{p:[.14,.20,.42],f:[.15+.38*sin(t*9),1,.1],n:[-.1,0,1],c:OP}}),
-  chin:t=>({R:{p:[.00,.0,.42],f:[-.16,1,-.10],n:[-.7,-.1,-.7],c:PT}}),
+  chin:t=>({R:{p:[.10,-.07,.40],f:[-.16,1,-.10],n:[-.7,-.1,-.7],c:PT}}),
   fists:t=>({R:{p:[-.02,.08+.045*sin(t*8),.46],f:[-.10,1,.10],n:[-.6,0,.8],c:FI},L:{p:[-.02,.08+.045*sin(t*8),.46],f:[-.10,1,.10],n:[-.6,0,.8],c:FI}}),
   hands:t=>({R:{p:[-.15,.03,.40],f:[-.30,1,-.05],n:[-.8,0,-.6],c:FI},L:{p:[-.15,.03,.40],f:[-.30,1,-.05],n:[-.8,0,-.6],c:FI}}),
+  wag:t=>({R:{p:[.24+.03*sin(t*9),.04,.44],f:[.16+.38*sin(t*9),1,.12],n:[-.2,0,1],c:PT}}),
+  hair:t=>({R:{p:[-.02+.02*sin(t*3),-.06+.07*sin(t*3),.36],f:[-.35,.8,-.25],n:[-.6,-.2,-.6],c:[.7,.75,.8,.85,.4]}}),
+  clap:t=>{const k=.5+.5*sin(t*15);return{R:{p:[-.13+.10*k,-.08,.46],f:[-.10,1,.15],n:[-1,0,0],c:OP},L:{p:[-.13+.10*k,-.08,.46],f:[-.10,1,.15],n:[-1,0,0],c:OP}}},
 cross:t=>({R:{p:[-.40,-.44,.38],f:[-1,.05,-.25],n:[-.1,-.4,-1],c:[1.1,1.15,1.2,1.25,.7]},L:{p:[-.40,-.52,.46],f:[-1,.0,-.25],n:[-.1,-.4,-1],c:[1.1,1.15,1.2,1.25,.7]}}),
-  cheeks:t=>({R:{p:[.03,-.02,.33],f:[.02,1,-.16],n:[-1,.05,-.25],c:RL},L:{p:[.03,-.02,.33],f:[.02,1,-.16],n:[-1,.05,-.25],c:RL}}),
+  cheeks:t=>({R:{p:[.05,-.07,.34],f:[.02,1,-.16],n:[-1,.05,-.25],c:RL},L:{p:[.05,-.07,.34],f:[.02,1,-.16],n:[-1,.05,-.25],c:RL}}),
 };
 const toon=(c,sh,o={})=>new MToonMaterial({color:new T.Color(c),shadeColorFactor:new T.Color(sh),shadingToonyFactor:.55,shadingShiftFactor:-.05,giEqualizationFactor:.9,side:T.DoubleSide,...o});
 const ink=new T.MeshBasicMaterial({color:0x5a2a3a,side:T.BackSide});
@@ -125,26 +128,26 @@ async function girl(){
   function step(t,l,r,on){
     const lt=t-l.t0,talk=on&&t>=l.t0&&t<=l.t1,b=on?beat(l,t):0,md=mood(l,t),mix=(o,d)=>{const a=o[md.a]||d,c=o[md.b]||d;return a.map((x,i)=>x+(c[i]-x)*md.k)};
     // корпус: дыхание, перенос веса, повороты
-    const br=sin(t*2*PI/3.4),H=mix(HEAD,[0,0,0]),e=talk?cl(r/.15):0;
-    const by=st.by.to(.10*wob(t*.8,1)+(l.ges==='point'?.09:l.ges==='chin'?-.10:0)),bz=st.bz.to(.045*wob(t*.9,2)+H[2]*.25),bx=st.bx.to(.02+.05*b+.02*wob(t,3)+(l.emo[0]==='surprised'&&lt<.7?-.05:0));
-    const hp=B('hips');if(!hp.userData.p)hp.userData.p=hp.position.clone();hp.position.copy(hp.userData.p).add(V(-(.012*wob(t*.8,4)+bz*.25),.0025*br+.004*b,0));
+    const joy=['joy','wink'].includes(md.k>.5?md.b:md.a)&&on?1:0,sy=talk?mouthOpen(l,t):0,hop=joy*abs(sin(t*6.2)),br=sin(t*2*PI/3.4),H=mix(HEAD,[0,0,0]),e=talk?cl(r/.15):0;
+    const by=st.by.to(.19*wob(t*1.0,1)+(l.ges==='point'?.09:l.ges==='chin'?-.10:0)),bz=st.bz.to(.085*wob(t*1.1,2)+.03*joy*sin(t*6.2)+H[2]*.25),bx=st.bx.to(.02+.075*b+.035*wob(t*1.1,3)+(['smug','surprised'].includes(md.a)&&on?.05*sin(PI*cl(lt/1.6)):0)+(l.emo[0]==='surprised'&&lt<.7?-.05:0));
+    const hp=B('hips');if(!hp.userData.p)hp.userData.p=hp.position.clone();hp.position.copy(hp.userData.p).add(V(-(.012*wob(t*.8,4)+bz*.25),.0025*br+.005*b+.007*hop,0));
     rot('hips',0,by*.4,-bz*.6);rot('spine',bx*.6,by*.3,bz*.8);rot('chest',bx*.4-.012*br,by*.3,bz*.5);rot('upperChest',-.018*br,by*.2,bz*.3);
-    const sh=st.sh.to((l.ges==='shrug'&&lt>.1&&lt<1.4?.20:0)+.03*br+.05*b);rot('leftShoulder',0,0,sh);rot('rightShoulder',0,0,-sh);
+    const sh=st.sh.to((l.ges==='shrug'&&lt>.1&&lt<1.4?.20:0)+.03*br+.08*b+.05*joy*abs(sin(t*6.2)));rot('leftShoulder',0,0,sh);rot('rightShoulder',0,0,-sh);
     // голова
-    const rx=st.rx.to(H[0]+.13*b+.035*wob(t*1.4,5)+.03*e*sin(t*7)),ry=st.ry.to(-.10+H[1]+.10*wob(t*1.1,6)-by*.7),rz=st.rz.to(H[2]+.055*wob(t*1.2,7)-bz*.6);
+    const rx=st.rx.to(H[0]+.17*b+.05*wob(t*1.4,5)-.055*sy),ry=st.ry.to(-.10+H[1]+.15*wob(t*1.2,6)-by*.6),rz=st.rz.to(H[2]+.09*wob(t*1.3,7)-bz*.5+.04*joy*sin(t*6.2));
     rot('neck',rx*.4,ry*.4,rz*.4);rot('head',rx*.6,ry*.6,rz*.6);
     // взгляд
     const g=gz(t),LK=mix(LOOK,[0,0]),ex=st.gx.to(cl(g[1]*.45+LK[0]-ry*.5,-1,1)),ey=st.gy.to(cl(g[2]*.35+LK[1],-1,1));rot('leftEye',-ey*.16,ex*.20,0);rot('rightEye',-ey*.16,ex*.20,0);
     G.updateMatrixWorld(true);
     // руки
-    const ge=on&&lt>-.12&&t<l.t1+.02?(GES[l.ges]||(()=>({})))(t):{};
+    const ge=on&&lt>-.12&&t<l.t1+.02?(GES[l.ges2&&t>l.tg?l.ges2:l.ges]||(()=>({})))(t):{};
     for(const[s,k]of[['left','L'],['right','R']]){const a=ge[k]||REST,h=st.H[s],i=k==='L'?0:3,q=V(a.p[0]+.02*wob(t*1.3,8+i),a.p[1]+.02*wob(t*1.5,9+i)+(ge[k]?.07*b:.012*br),a.p[2]+(ge[k]?.05*b:0));
       arm(s,{p:h.p.to(q),f:h.f.to(V(...a.f)),n:h.n.to(V(...a.n)),c:h.c.map((x,j)=>x.to(a.c[j]+.05*wob(t*1.7,j+i)))})}
     v.update(dt);G.updateMatrixWorld(true);
     // мимика
     const w={},add=(o,k)=>{for(const i in o)w[i]=(w[i]||0)+o[i]*k};add(HEM[md.a],1-md.k);add(HEM[md.b],md.k);if(lt<.0&&!on)add({},1);w[9]=(w[9]||0)+.45*b;w[7]=(w[7]||0)+.12*(1+wob(t*2,12))*.5;
-    const mo=mouth(l,t,on?r:0),op=mo.a+mo.i+mo.u+mo.e+mo.o;for(const i of[25,26,27,28,21,22])if(w[i])w[i]*=1-.65*min(1,op);w[29]=mo.a*1.05;w[30]=mo.i*.85;w[31]=mo.u;w[32]=mo.e*.9;w[33]=mo.o*1.05;
-    for(const i in w){const s=st.w[i]=st.w[i]||new Sp(0,i>28?11:4.5,.9);}
+    const mo=mouth(l,t,on?r:0),op=mo.a+mo.i+mo.u+mo.e+mo.o;for(const i of[25,26,27,28,21,22])if(w[i])w[i]*=1-.72*min(1,op*1.3);w[21]=(w[21]||0)+.35*mo.press;w[22]=(w[22]||0)+.12*mo.a;w[29]=min(1.15,mo.a*1.35);w[30]=min(1.1,mo.i*1.4);w[31]=min(1.2,mo.u*1.5);w[32]=min(1.1,mo.e*1.4);w[33]=min(1.15,mo.o*1.35);
+    for(const i in w){const s=st.w[i]=st.w[i]||new Sp(0,i>28?16:4.5,.95);}
     const cl15=(w[15]||0);for(const i in st.w){st.w[i].to(cl(w[i]||0))}
     const sq=st.w[15]?st.w[15].x:0,wk=st.w[14]?st.w[14].x:0,bk=bl(t)*(1-cl(sq))*(1-cl(wk));
     for(const m of faces){m.morphTargetInfluences.fill(0);for(const i in st.w)m.morphTargetInfluences[i]=cl(st.w[i].x);m.morphTargetInfluences[12]=bk}
@@ -197,7 +200,7 @@ function robot(rd){
   // руки
   const arms=[-1,1].map(s=>{add(bd,new T.SphereGeometry(.13,24,18),ME,[s*1.16,-.14,.66]);const tube=new T.Mesh(new T.BufferGeometry(),RU);tube.castShadow=true;root.add(tube);const h=new T.Group();root.add(h);add(h,sb([.155,.15,.155],2,24),Bm);const f=[-1,0,1].map(k=>{const g=new T.Group();g.position.set(k*.085,-.02,.09);g.rotation.y=k*.32;h.add(g);add(g,new T.CapsuleGeometry(.047,.10,8,14).rotateX(PI/2),D,[0,0,.07]);return g});const th=new T.Group();th.position.set(-s*.12,-.03,.0);th.rotation.y=-s*1.15;h.add(th);add(th,new T.CapsuleGeometry(.045,.07,8,14).rotateX(PI/2),D,[0,0,.06]);
     return{s,tube,h,f,th,p:new Sp3(V(...RREST),1.9,.62),r:[new Sp(PI,2,.7),new Sp(0,2,.7)],c:[0,0,0].map(()=>new Sp(.6,3,.8))}});
-  const st={x:new Sp(0,1.3,.5),y:new Sp(0,1.3,.5),z:new Sp(0,1.3,.5),h:new Sp(0,2.2,.4),ax:new Sp(0,2.6,.16),ay:new Sp(0,2.6,.16),gx:new Sp(0,7,.9),gy:new Sp(0,7,.9),o:new Sp(0,9,.85),w:new Sp(.15,9,.85),e:{}},bl=blinks(17),gz=gaze(31);let px=0,pz=0,Sm=0;
+  const st={x:new Sp(0,1.3,.5),y:new Sp(0,1.3,.5),z:new Sp(0,1.3,.5),h:new Sp(0,2.2,.4),ax:new Sp(0,2.6,.16),ay:new Sp(0,2.6,.16),gx:new Sp(0,7,.9),gy:new Sp(0,7,.9),o:new Sp(0,14,.9),w:new Sp(.15,14,.9),e:{}},bl=blinks(17),gz=gaze(31);let px=0,pz=0,Sm=0;
   function step(t,l,r,on){
     const lt=t-l.t0,talk=on&&t>=l.t0&&t<=l.t1,b=on?beat(l,t):0,md=mood(l,t),e={};for(const k of['sm','br','arc','ask','big','sq','sad','win','lx','ly']){const a=REM[md.a][k]||0,c=REM[md.b][k]||0;(st.e[k]=st.e[k]||new Sp(a,4,.75)).to(a+(c-a)*md.k);e[k]=st.e[k].x}
     const amp=talk?cl(r/.14):0,by=sin(t*2*PI/2.6),pop=lt>=0&&lt<.25?.10:0;
@@ -211,7 +214,7 @@ function robot(rd){
     const g=gz(t),lx=st.gx.to(cl(g[1]*.5+e.lx,-1,1)),ly=st.gy.to(cl(g[2]*.4+e.ly,-1,1)),bk=bl(t);face.position.set(lx*.07,0,ly*.05);
     for(const q of eyes){const wn=q.s>0?e.win:0,ar=max(e.arc,wn),sc=(1+.22*e.big+.05*b)*(1-.45*e.sq)*(1-ar)*(1-.93*bk);q.e.visible=ar<.92;q.e.scale.set(1+.08*e.big+.12*bk,1,max(.05,sc));q.a.visible=ar>.4;q.a.scale.set(1,1,cl((ar-.4)/.5,.05));q.a.position.z=-.03;
       q.b.position.z=.30+.075*(e.br+.6*b)+(q.s>0?.07*e.ask:-.03*e.ask);q.b.rotation.y=q.s*(.30*e.sad-.22*max(0,-e.br))-(q.s>0?.10*e.ask:0);q.c.scale.setScalar(1+.25*max(0,e.sm)*(e.arc+.4));q.g.position.x=q.s*.40}
-    const mo=mouth(l,t,on?r:0),O=st.o.to(cl(mo.a*1+mo.o*.8+mo.e*.6+mo.i*.35+mo.u*.5)),Wd=st.w.to(.145+.03*mo.i+.02*mo.e-.055*mo.o-.075*mo.u+.02*max(0,e.sm));mth.visible=O>.10;mth.scale.set(Wd,1,.028+.115*O);tong.visible=O>.35;tong.scale.set(Wd*.58,1,.05*O);tong.position.z=.77-.07*O;smile.visible=O<=.10;Sm=e.sm;
+    const mo=mouth(l,t,on?r:0),O=st.o.to(cl(mo.a*1+mo.o*.8+mo.e*.6+mo.i*.35+mo.u*.5-mo.press*.3)),Wd=st.w.to(.145+.045*mo.i+.03*mo.e-.06*mo.o-.09*mo.u+.02*max(0,e.sm));mth.visible=O>.10;mth.scale.set(Wd,1,.028+.115*O);tong.visible=O>.35;tong.scale.set(Wd*.58,1,.05*O);tong.position.z=.77-.07*O;smile.visible=O<=.10;Sm=e.sm;
     // руки
     const ge=on&&lt>-.12&&t<l.t1+.02?(RG[l.ges]||(()=>({})))(t):{};body.updateMatrix();bd.updateMatrix();
     for(const a of arms){const q=ge[a.s>0?'L':'R'],i=a.s>0?0:3,p=q?q.p:RREST,w=a.p.to(V(p[0]+.03*wob(t*1.4,i+7),p[1]+(q?-.06*b:0),p[2]+.03*wob(t*1.6,i+8)+(q?.08*b:.02*by)));a.now=w;const rr=q?q.r:[PI-.25,.15];a.h.rotation.set(-a.r[1].to(rr[1]*-1+.0),a.s*a.r[0].to(rr[0]+.10*wob(t*2,i)),0);
