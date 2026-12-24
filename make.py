@@ -11,12 +11,17 @@ px=lambda v:int(round(v*K))
 INK,MINT,TEAL,OR,CR,MUT=(24,27,43),(70,214,178),(63,199,164),(255,167,92),(255,251,240),(110,114,140)
 CARDS={'split':('left','right'),'list':('title','items'),'check':('title','items'),'terminal':('lines',),'big':('value','label'),'chat':('prompt',),'compare':('left','right','left_items','right_items'),'wave':('title',),'render':()}
 def die(s):sys.exit('ОШИБКА: '+s)
+EMO={'human':'happy joy think surprised doubt sad wink shy pout smug'.split(),'robot':'happy joy think surprised doubt sad wink'.split()}
+GES={'human':'open shrug point wave chin fists hands cross cheeks'.split(),'robot':'open open2 shrug point wave hands count1 count2 count3'.split()}
 def load_ep(i):
     e=json.load(open(f'episodes/{i}.json'));c=None
     if not(0<len(e['title'])<=100):die('title: от 1 до 100 знаков')
     if not e.get('description'):die('нет description')
     for n,l in enumerate(e['lines']):
         if l['who'] not in('human','robot'):die(f'реплика {n}: who')
+        for x in([l['emo']] if isinstance(l.get('emo'),str) else l.get('emo') or []):
+            if x not in EMO[l['who']]:die(f'реплика {n}: эмоция {x}')
+        if l.get('ges') and l['ges'] not in GES[l['who']]:die(f"реплика {n}: жест {l['ges']}")
         if l.get('card'):
             c=l['card'];t=c.get('type')
             if t not in CARDS:die(f'реплика {n}: тип карточки {t}')
@@ -26,25 +31,32 @@ def load_ep(i):
         l['_c']=c
     return e
 # ---------- голос ----------
+def soft(y,sr):
+    """мягче и воздушнее: меньше резкости на 2,5-5 кГц, чуть больше верха"""
+    f=np.fft.rfft(y);h=np.fft.rfftfreq(len(y),1/sr);g=-3.2*np.exp(-((np.log2(h+1)-np.log2(3500))/.55)**2)+2.5/(1+np.exp(-(h-8500)/900))+1*np.exp(-((np.log2(h+1)-np.log2(350))/.7)**2)
+    return np.fft.irfft(f*10**(g/20),len(y)).astype('float32')
 def pitch(y,up):
     if not up or not len(y):return y
     m=len(y)+8000;q=int(m/2**(up/12));f=np.fft.rfft(np.pad(y,4000));return (np.fft.irfft(f[:q//2+1],q)*q/m).astype('float32')
 def voice(e,d):
     import sherpa_onnx as s
     m='.models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/';a='.models/sherpa-onnx-whisper-base/base-'
-    SP={'robot':(5,1.05,0),'human':(4,1.05,3.5)}  # номер голоса, темп, подъём тона в полутонах
+    SP={'robot':(5,1.05,0),'human':(4,1.0,3.2)}  # номер голоса, темп, подъём тона в полутонах
     L=e['lines'];n=lambda x:re.sub(r'[^а-яa-z0-9]','',x.lower().replace('ё','е'))
-    # голос героини: смесь двух женских голосов, записан на место номера 4
+    # голос героини: смесь трёх женских голосов, записан на место номера 4
     b=open(m+'voice.bin','rb').read();f=np.frombuffer(b[48:],'<f4').copy();h=np.frombuffer(b[:48],'<i8');c=int(h[0]*h[1]*h[2])
-    for z in(f[:c].reshape(h[:3]),f[c:].reshape(h[3:])):z[4]=.5*z[0]+.5*z[1]
+    for z in(f[:c].reshape(h[:3]),f[c:].reshape(h[3:])):z[4]=.45*z[0]+.30*z[1]+.25*z[3]
     open(d+'/voice.bin','wb').write(b[:48]+f.tobytes())
+    # настроение -> прибавка тона, темп, громкость
+    MOOD={'shy':(.3,.90,.80),'pout':(-.2,1.03,1.04),'joy':(.9,1.07,1.05),'surprised':(.8,1.05,1),'think':(0,.94,.92),'sad':(-.4,.90,.85),'doubt':(0,.97,.95),'smug':(.1,.96,.97),'wink':(.4,1,1)}
+    mood=lambda l:MOOD.get(([l['emo']] if isinstance(l.get('emo'),str) else l.get('emo') or [''])[0],(0,1,1)) if l['who']=='human' else (0,1,1)
     def work(k):
         t=s.OfflineTts(s.OfflineTtsConfig(model=s.OfflineTtsModelConfig(supertonic=s.OfflineTtsSupertonicModelConfig(duration_predictor=m+'duration_predictor.int8.onnx',text_encoder=m+'text_encoder.int8.onnx',vector_estimator=m+'vector_estimator.int8.onnx',vocoder=m+'vocoder.int8.onnx',tts_json=m+'tts.json',unicode_indexer=m+'unicode_indexer.bin',voice_style=d+'/voice.bin'),num_threads=1)))
         r=s.OfflineRecognizer.from_whisper(encoder=a+'encoder.int8.onnx',decoder=a+'decoder.int8.onnx',tokens=a+'tokens.txt',language='ru',num_threads=1);o={}
         for i in range(k,len(L),4):
             x=(L[i].get('say') or L[i]['text']).replace('*','');b=(-1,)
             for _ in range(3):
-                g=s.GenerationConfig();g.sid,v0,up=SP[L[i]['who']];g.speed=v0/2**(up/12);g.num_steps=16;g.extra['lang']='ru'
+                g=s.GenerationConfig();g.sid,v0,up=SP[L[i]['who']];dm=mood(L[i]);v0*=dm[1];up+=dm[0];g.speed=v0/2**(up/12);g.num_steps=16;g.extra['lang']='ru'
                 u=t.generate(x,g);y=pitch(np.array(u.samples,dtype='float32'),up)
                 if not len(y):continue
                 q=r.create_stream();q.accept_waveform(u.sample_rate,y);r.decode_stream(q);h=q.result.text;v=difflib.SequenceMatcher(None,n(x),n(h)).ratio()
@@ -57,7 +69,7 @@ def voice(e,d):
         for o in p.map(work,range(4)):A.update(o)
     t=.35;au=[];bad=[]
     for i,l in enumerate(L):
-        q,y,SR,h=A[i];k=np.where(abs(y)>.015)[0];y=y[max(0,k[0]-1200):k[-1]+3000];y=y*(.1/np.sqrt(np.mean(y[abs(y)>.02]**2)))
+        q,y,SR,h=A[i];k=np.where(abs(y)>.015)[0];y=y[max(0,k[0]-1200):k[-1]+3000];y=soft(y,SR) if l['who']=='human' else y;y=y*(.1*mood(l)[2]/np.sqrt(np.mean(y[abs(y)>.02]**2)))
         l['t0'],l['t1']=t,t+len(y)/SR;au.append((t,y));t=l['t1']+.22
         print(('!! ' if q<.75 else '   ')+f'{q:.2f} {l["text"]} => {h}')
         if q<.75:bad.append(i)

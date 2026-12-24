@@ -23,12 +23,12 @@ function plan(L){
     l.beats=l.beats.filter((b,k,a)=>k===0||b-a[k-1]>.45);
     const num=/перв/.test(low)?1:/втор/.test(low)?2:/трет/.test(low)?3:0,neg=/(^|\s)(не|нет|нельзя|никогда)(\s|$|[.,!?])/.test(low);
     if(l.who==='human'){
-      if(q){const k=hq++%5;l.emo=l.emo||[['doubt','surprised'],['think','think'],['happy','surprised'],['sad','think'],['surprised','happy']][k];l.ges=l.ges||['open','chin','shrug','point','fists'][k]}
-      else{const k=hs++%4;l.emo=l.emo||[['happy','joy'],['surprised','joy'],['happy','wink'],['joy','happy']][k];l.ges=l.ges||['fists','hands','point','wave'][k]}
-      if(last&&!q){l.emo=['happy','joy'];l.ges='wave'}
+      if(q){const k=hq++%5;l.emo=l.emo||[['doubt','surprised'],['think','smug'],['pout','doubt'],['shy','think'],['surprised','happy']][k];l.ges=l.ges||['open','chin','cross','cheeks','shrug'][k]}
+      else{if(last){l.emo=l.emo||['smug','wink'];l.ges=l.ges||'wave'}const k=hs++%4;l.emo=l.emo||[['pout','shy'],['shy','joy'],['smug','wink'],['joy','happy']][k];l.ges=l.ges||['cross','cheeks','point','fists'][k]}
+      
     }else{
-      const k=rb++%5;l.emo=l.emo||(neg?['doubt','happy']:[['happy','surprised'],['happy','happy'],['surprised','joy'],['think','happy'],['happy','wink']][k]);
-      l.ges=l.ges||(num?'count'+num:last?'wave':neg?'shrug':['open','point','hands','open2','point'][k]);if(last)l.emo=['happy','joy'];
+      const k=rb++%5;if(last&&!l.emo)l.emo=['happy','joy'];l.emo=l.emo||(neg?['doubt','happy']:[['happy','surprised'],['happy','happy'],['surprised','joy'],['think','happy'],['happy','wink']][k]);
+      l.ges=l.ges||(num?'count'+num:last?'wave':neg?'shrug':['open','point','hands','open2','point'][k]);
     }
     if(typeof l.emo==='string')l.emo=[l.emo,l.emo];
   });
@@ -42,9 +42,10 @@ function beat(l,t){let y=0;for(const b of l.beats){const x=t-b;if(x>-.12&&x<.6)y
 function blinks(seed){const r=rng(seed),a=[];let t=.9;while(t<80){a.push(t);if(r()<.22)a.push(t+.26);t+=1.5+r()*2.6}return t=>{let y=0;for(const b of a){const x=t-b;if(x>-.07&&x<.16)y=max(y,x<0?sm(1+x/.07):sm(1-(x-.03)/.13))}return y}}
 function gaze(seed){const r=rng(seed),a=[];let t=0;while(t<80){a.push([t,r()<.55?0:(r()*2-1),r()<.55?0:(r()*2-1)]);t+=.7+r()*1.6}return t=>{let g=a[0];for(const q of a)if(q[0]<=t)g=q;return g}}
 // ---------- девушка ----------
-const HEM={happy:{6:.3,7:.35,25:.75},joy:{7:1,15:1,26:.55,25:.3},think:{9:.45,8:.25,21:.25,22:.15},surprised:{9:1,19:.75,28:.16},doubt:{5:.55,8:.3,11:.25,27:.35},sad:{8:1,18:.65,27:.5},wink:{7:.8,14:1,25:.9}};
-const HEAD={happy:[0,0,.05],joy:[.06,0,.10],think:[-.10,.20,.10],surprised:[-.09,0,0],doubt:[.07,-.12,-.13],sad:[.13,.06,.06],wink:[.02,-.10,.16]};
-const LOOK={think:[.5,.75],doubt:[-.25,0],sad:[0,-.35]};
+const HEM={happy:{6:.3,7:.35,25:.75},joy:{7:1,15:1,26:.55,25:.3},think:{9:.45,8:.25,21:.25,22:.15},surprised:{9:1,19:.75,28:.16},doubt:{5:.55,8:.3,11:.25,27:.35},sad:{8:1,18:.65,27:.5},wink:{7:.8,14:1,25:.9},shy:{8:.75,18:.35,27:.10,21:.30},pout:{5:1,11:.45,23:.55,22:.25},smug:{5:.25,7:.35,15:.42,25:.85}};
+const BLU={shy:1,pout:.55,joy:.25,wink:.3,smug:.2,sad:.15};
+const HEAD={happy:[0,0,.05],joy:[.06,0,.10],think:[-.10,.20,.10],surprised:[-.09,0,0],doubt:[.07,-.12,-.13],sad:[.13,.06,.06],wink:[.02,-.10,.16],shy:[.13,.26,.12],pout:[-.05,-.34,-.07],smug:[-.07,.10,.13]};
+const LOOK={think:[.5,.75],doubt:[-.25,0],sad:[0,-.35],shy:[.75,-.45],pout:[.95,.05],smug:[-.15,0]};
 // жесты: рука = [в сторону, вверх, вперёд] от плеча в долях длины руки, пальцы, ладонь, сгиб пальцев [указ,сред,безым,мизин,большой]
 const RL=[1,1,1,1,1].map(()=>.28),OP=[.08,.10,.14,.18,.1],FI=[1.25,1.3,1.35,1.4,.9],PT=[.02,1.35,1.4,1.45,1];
 const REST={p:[.22,-.88,.16],f:[.15,-1,.12],n:[-1,0,.1],c:RL};
@@ -56,6 +57,8 @@ const GES={
   chin:t=>({R:{p:[.00,.0,.42],f:[-.16,1,-.10],n:[-.7,-.1,-.7],c:PT}}),
   fists:t=>({R:{p:[-.02,.08+.045*sin(t*8),.46],f:[-.10,1,.10],n:[-.6,0,.8],c:FI},L:{p:[-.02,.08+.045*sin(t*8),.46],f:[-.10,1,.10],n:[-.6,0,.8],c:FI}}),
   hands:t=>({R:{p:[-.15,.03,.40],f:[-.30,1,-.05],n:[-.8,0,-.6],c:FI},L:{p:[-.15,.03,.40],f:[-.30,1,-.05],n:[-.8,0,-.6],c:FI}}),
+cross:t=>({R:{p:[-.40,-.44,.38],f:[-1,.05,-.25],n:[-.1,-.4,-1],c:[1.1,1.15,1.2,1.25,.7]},L:{p:[-.40,-.52,.46],f:[-1,.0,-.25],n:[-.1,-.4,-1],c:[1.1,1.15,1.2,1.25,.7]}}),
+  cheeks:t=>({R:{p:[.03,-.02,.33],f:[.02,1,-.16],n:[-1,.05,-.25],c:RL},L:{p:[.03,-.02,.33],f:[.02,1,-.16],n:[-1,.05,-.25],c:RL}}),
 };
 const toon=(c,sh,o={})=>new MToonMaterial({color:new T.Color(c),shadeColorFactor:new T.Color(sh),shadingToonyFactor:.55,shadingShiftFactor:-.05,giEqualizationFactor:.9,side:T.DoubleSide,...o});
 const ink=new T.MeshBasicMaterial({color:0x5a2a3a,side:T.BackSide});
@@ -68,6 +71,11 @@ async function girl(){
   // повороты в осях героини: x наклон вперёд, y вправо/влево, z набок
   const E=new T.Euler(),Q=()=>new T.Quaternion(),rot=(n,x,y,z)=>{const b=B(n);if(b)b.quaternion.setFromEuler(E.set(-x,y,-z,'YXZ'))},Q0=Q().setFromAxisAngle(V(0,1,0),PI);
   const pose=(n,x)=>x;
+  // румянец: накладка по форме щёк
+  const fm=[];v.scene.traverse(o=>{if(o.isSkinnedMesh&&(''+[].concat(o.material)[0].name).match(/Face_00_SKIN/)){o.updateMatrixWorld(true);fm.push(o)}});const rc=new T.Raycaster(),bc=document.createElement('canvas');bc.width=256;bc.height=128;{const x=bc.getContext('2d'),g=x.createRadialGradient(128,64,4,128,64,62);g.addColorStop(0,'rgba(255,72,98,.62)');g.addColorStop(.5,'rgba(255,80,105,.40)');g.addColorStop(1,'rgba(255,90,110,0)');x.setTransform(2,0,0,1,-128,0);x.fillStyle=g;x.fillRect(0,0,256,128);x.setTransform(1,0,0,1,0,0);x.strokeStyle='rgba(222,40,72,.55)';x.lineWidth=5;x.lineCap='round';for(const i of[-1,0,1]){x.beginPath();x.moveTo(118+i*30,80);x.lineTo(136+i*30,50);x.stroke()}}
+  const bt=new T.CanvasTexture(bc);bt.colorSpace=T.SRGBColorSpace;const bm=new T.MeshBasicMaterial({map:bt,transparent:true,opacity:0,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4}),bh=new T.Group();
+  for(const s of[1,-1]){const n=12,P=[],UV=[],I=[];for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){const x=s*.054+(i/n-.5)*.052,y=1.523+(j/n-.5)*.030;rc.set(V(x,y,1),V(0,0,-1));const h=rc.intersectObjects(fm,false)[0];P.push(x,y,(h?h.point.z:.06)+.0012);UV.push(i/n,j/n)}for(let j=0;j<n;j++)for(let i=0;i<n;i++){const a=j*(n+1)+i;I.push(a,a+1,a+n+2,a,a+n+2,a+n+1)}const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setAttribute('uv',new T.Float32BufferAttribute(UV,2));g.setIndex(I);const m=new T.Mesh(g,bm);m.frustumCulled=false;m.renderOrder=5;bh.add(m)}
+  bh.matrixAutoUpdate=false;G.add(bh);const bInv=RB('head').matrixWorld.clone().invert(),blu=new Sp(0,1.6,.95);
   // телесный пояс платья -> сливовый корсет
   const seen=new Map(),plum=tx=>{if(seen.has(tx))return seen.get(tx);const im=tx.image,c=document.createElement('canvas');c.width=im.width;c.height=im.height;const x=c.getContext('2d');x.drawImage(im,0,0);const d=x.getImageData(0,0,c.width,c.height),p=d.data;for(let i=0;i<p.length;i+=4){const r=p[i],g=p[i+1],b=p[i+2],k=cl((g-b-6)/16)*cl((r-170)/40)*(1-cl((r-b-105)/30));if(k>0){const l=Math.pow((r+g+b)/765,2.2);p[i]=r*(1-k)+150*l*k;p[i+1]=g*(1-k)+72*l*k;p[i+2]=b*(1-k)+136*l*k}}x.putImageData(d,0,0);const t=new T.CanvasTexture(c);t.colorSpace=tx.colorSpace;t.flipY=tx.flipY;t.wrapS=tx.wrapS;t.wrapT=tx.wrapT;t.anisotropy=4;seen.set(tx,t);return t};
   v.scene.traverse(o=>{for(const m of[].concat(o.material||[]))if(/CLOTH/.test(m.name)&&/Tops|Onepiece/.test(m.name))for(const k of['map','shadeMultiplyTexture'])if(m[k]?.image)m[k]=plum(m[k])});
@@ -140,10 +148,11 @@ async function girl(){
     const cl15=(w[15]||0);for(const i in st.w){st.w[i].to(cl(w[i]||0))}
     const sq=st.w[15]?st.w[15].x:0,wk=st.w[14]?st.w[14].x:0,bk=bl(t)*(1-cl(sq))*(1-cl(wk));
     for(const m of faces){m.morphTargetInfluences.fill(0);for(const i in st.w)m.morphTargetInfluences[i]=cl(st.w[i].x);m.morphTargetInfluences[12]=bk}
+    bm.opacity=.72*cl(blu.to((BLU[md.a]||0)*(1-md.k)+(BLU[md.b]||0)*md.k));bh.matrix.copy(G.matrixWorld.clone().invert().multiply(head.matrixWorld).multiply(bInv));
     // ушки: слушают, дёргаются, прижимаются
     const hv=wp(head);if(!hx)hx=hv.clone();const vx=(hv.x-hx.x)/dt,vy=(hv.y-hx.y)/dt;hx.copy(hv);const wx=head.getWorldQuaternion(Q()),yaw=ry+by;const ax=(yaw-pvx)/dt;pvx=yaw;
     hold.matrix.copy(G.matrixWorld.clone().invert().multiply(head.matrixWorld).multiply(holdOff));
-    for(const q of ears){const tw=sin(t*1.7+q.s*2)>.93?.30*sin(t*42):0,sad=['sad','doubt'].includes(md.k>.5?md.b:md.a)?.42:0,al=['surprised'].includes(md.k>.5?md.b:md.a)?-.12:0,a=q.sp.to(q.s*-(.35+sad+al)-vx*.5+tw*.5),x=q.sx.to(-.05-sad*.5-.18*b+vy*.8);q.g.rotation.set(x,q.s*.24+tw*.4,a)}
+    for(const q of ears){const tw=sin(t*1.7+q.s*2)>.93?.30*sin(t*42):0,sad=({sad:.42,doubt:.42,shy:.55,pout:.62})[md.k>.5?md.b:md.a]||0,al=['surprised'].includes(md.k>.5?md.b:md.a)?-.12:0,a=q.sp.to(q.s*-(.35+sad+al)-vx*.5+tw*.5),x=q.sx.to(-.05-sad*.5-.18*b+vy*.8);q.g.rotation.set(x,q.s*.24+tw*.4,a)}
     hair.step(t,dt);
   }
   const skin=()=>hair.upload();
@@ -219,5 +228,5 @@ function robot(rd){
 let rd,A,buf,W,H;
 window.setup=async(tl,w,h)=>{TL=tl;W=w;H=h;plan(TL.lines);rd=new T.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});rd.setPixelRatio(1);rd.setSize(w,h,false);rd.setClearColor(0,0);rd.shadowMap.enabled=true;rd.shadowMap.type=T.PCFSoftShadowMap;document.body.appendChild(rd.domElement);A={human:await girl(),robot:robot(rd)};buf=new Uint8Array(w*h*4);return TL.lines.map(l=>[l.who,l.emo.join('>'),l.ges])};
 const at=t=>{let i=0;TL.lines.forEach((l,j)=>{if(t>=l.t0-.12)i=j});return TL.lines[i]};
-function sim(n){const t=n/F,l=at(t),r=TL.rms[min(n,TL.rms.length-1)];for(const w of['human','robot']){const o=l.who===w?l:TL.lines.find(x=>x.who===w&&x.t0>t)||l;A[w].step(t,o,o===l?r:0,o===l)}return l.who}
+function sim(n){const t=n/F,l=at(t),r=TL.rms[min(n,TL.rms.length-1)];for(const w of['human','robot']){const o=l.who===w?l:TL.lines.find(x=>x.who===w&&x.t0>t)||TL.lines.filter(x=>x.who===w).pop();if(!o)continue;A[w].step(t,o,o===l?r:0,o===l)}return l.who}
 const PR=[];window.run=async(a,b,list)=>{let q=Promise.resolve(),T0=performance.now(),ts=0,k2=0;const bA=new Uint8Array(buf.length),bB=new Uint8Array(buf.length);for(let n=0;n<b;n++){const w=sim(n);if(n<a||(list&&!list.includes(n)))continue;if(!ts)ts=performance.now()-T0;const x=A[w];const a0=performance.now();x.skin();rd.render(x.S,x.C);const g=rd.getContext();const y0=w==='robot'?floor(H*.30):0,yh=w==='robot'?floor(H*.45):floor(H*.80);g.readPixels(0,y0,W,yh,g.RGBA,g.UNSIGNED_BYTE,buf);const a1=performance.now();if(list)await q;PR.push([w[0],a1-a0|0,performance.now()-a1|0]);await q;const c=k2++%2?bA:bB;const z=W*yh*4;c.set(buf.subarray(0,z));q=fetch('/f?'+y0+','+yh,{method:'POST',body:c.subarray(0,z)}).then(r=>r.text())}await q;return[ts|0,performance.now()-T0|0,JSON.stringify(PR)]};
