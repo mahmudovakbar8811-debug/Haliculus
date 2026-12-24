@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from PIL import Image,ImageDraw,ImageFont
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 W,H,F,CW,CH=1080,1920,30,940,440   # макет в координатах 1080x1920
+NP=3                                # сборщиков кадров сразу (около 2,5 ГБ памяти на каждого)
 K=4/3;OW,OH=1440,2560               # настоящий размер кадра
 px=lambda v:int(round(v*K))
 INK,MINT,TEAL,OR,CR,MUT=(24,27,43),(70,214,178),(63,199,164),(255,167,92),(255,251,240),(110,114,140)
@@ -25,18 +26,26 @@ def load_ep(i):
         l['_c']=c
     return e
 # ---------- голос ----------
+def pitch(y,up):
+    if not up or not len(y):return y
+    m=len(y)+8000;q=int(m/2**(up/12));f=np.fft.rfft(np.pad(y,4000));return (np.fft.irfft(f[:q//2+1],q)*q/m).astype('float32')
 def voice(e,d):
     import sherpa_onnx as s
     m='.models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/';a='.models/sherpa-onnx-whisper-base/base-'
-    SP={'robot':(5,1.05),'human':(1,1.08)};L=e['lines'];n=lambda x:re.sub(r'[^а-яa-z0-9]','',x.lower().replace('ё','е'))
+    SP={'robot':(5,1.05,0),'human':(4,1.05,3.5)}  # номер голоса, темп, подъём тона в полутонах
+    L=e['lines'];n=lambda x:re.sub(r'[^а-яa-z0-9]','',x.lower().replace('ё','е'))
+    # голос героини: смесь двух женских голосов, записан на место номера 4
+    b=open(m+'voice.bin','rb').read();f=np.frombuffer(b[48:],'<f4').copy();h=np.frombuffer(b[:48],'<i8');c=int(h[0]*h[1]*h[2])
+    for z in(f[:c].reshape(h[:3]),f[c:].reshape(h[3:])):z[4]=.5*z[0]+.5*z[1]
+    open(d+'/voice.bin','wb').write(b[:48]+f.tobytes())
     def work(k):
-        t=s.OfflineTts(s.OfflineTtsConfig(model=s.OfflineTtsModelConfig(supertonic=s.OfflineTtsSupertonicModelConfig(duration_predictor=m+'duration_predictor.int8.onnx',text_encoder=m+'text_encoder.int8.onnx',vector_estimator=m+'vector_estimator.int8.onnx',vocoder=m+'vocoder.int8.onnx',tts_json=m+'tts.json',unicode_indexer=m+'unicode_indexer.bin',voice_style=m+'voice.bin'),num_threads=1)))
+        t=s.OfflineTts(s.OfflineTtsConfig(model=s.OfflineTtsModelConfig(supertonic=s.OfflineTtsSupertonicModelConfig(duration_predictor=m+'duration_predictor.int8.onnx',text_encoder=m+'text_encoder.int8.onnx',vector_estimator=m+'vector_estimator.int8.onnx',vocoder=m+'vocoder.int8.onnx',tts_json=m+'tts.json',unicode_indexer=m+'unicode_indexer.bin',voice_style=d+'/voice.bin'),num_threads=1)))
         r=s.OfflineRecognizer.from_whisper(encoder=a+'encoder.int8.onnx',decoder=a+'decoder.int8.onnx',tokens=a+'tokens.txt',language='ru',num_threads=1);o={}
         for i in range(k,len(L),4):
             x=(L[i].get('say') or L[i]['text']).replace('*','');b=(-1,)
             for _ in range(3):
-                g=s.GenerationConfig();g.sid,g.speed=SP[L[i]['who']];g.num_steps=16;g.extra['lang']='ru'
-                u=t.generate(x,g);y=np.array(u.samples,dtype='float32')
+                g=s.GenerationConfig();g.sid,v0,up=SP[L[i]['who']];g.speed=v0/2**(up/12);g.num_steps=16;g.extra['lang']='ru'
+                u=t.generate(x,g);y=pitch(np.array(u.samples,dtype='float32'),up)
                 if not len(y):continue
                 q=r.create_stream();q.accept_waveform(u.sample_rate,y);r.decode_stream(q);h=q.result.text;v=difflib.SequenceMatcher(None,n(x),n(h)).ratio()
                 if v>b[0]:b=(v,y,u.sample_rate,h)
@@ -55,7 +64,8 @@ def voice(e,d):
     D=t+1;z=np.zeros(int(D*SR)+SR)
     for q,y in au:k=int(q*SR);z[k:k+len(y)]+=y
     z=z[:int(D*SR)];z*=.8/abs(z).max();sf.write(d+'/voice.wav',z,SR);sf.write(d+'/mix.wav',music(z,SR),SR)
-    json.dump(dict(dur=D,lines=L),open(d+'/tl.json','w'),ensure_ascii=False);print(f'длина {D:.1f} с');return bad,D
+    v=z;rms=[float(np.sqrt(np.mean(v[int(i/F*SR):int((i+1)/F*SR)]**2)+1e-9)) for i in range(int(D*F))]
+    json.dump(dict(dur=D,lines=L,rms=rms),open(d+'/tl.json','w'),ensure_ascii=False);print(f'длина {D:.1f} с');return bad,D
 def music(v,sr):
     n=len(v);y=np.zeros(n+sr*3);b=60/92;ch=[(57,60,64,67),(53,57,60,64),(48,55,60,64),(55,59,62,65)];rng=np.random.default_rng(1);i=0
     def note(t,m,d,a,h):
@@ -100,15 +110,11 @@ def crop(im,w,h,cy=.52):
 class R:
     def __init__(s,d):
         s.d=d;T=json.load(open(d+'/tl.json'));s.L=T['lines'];s.D=T['dur'];s.N=int(s.D*F);s.v,s.SR=sf.read(d+'/voice.wav')
-        s.rms=[np.sqrt(np.mean(s.v[int(i/F*s.SR):int((i+1)/F*s.SR)]**2)+1e-9) for i in range(s.N)]
         def ld(p):
             im=cv2.imread(f'assets/{p}.png',-1).astype(np.float32)/255
             if im.shape[2]==4:im[...,:3]*=im[...,3:]
             return cv2.resize(im,(OW,OH),interpolation=cv2.INTER_CUBIC).clip(0,1)
-        s.BG={w:ld(w+'_bg')[...,:3] for w in('robot','human')};s.SP={}
-        for w,a in(('robot',0),('robot',1),('human',1)):
-            for m in range(3):s.SP[w,a,m,1]=ld(f'{w}_m{m}_e1_a{a}')
-            if (w,a)!=('robot',1):s.SP[w,a,0,0]=ld(f'{w}_m0_e0_a{a}')
+        s.BG={w:(ld(w+'_bg')[...,:3]*255).astype(np.uint8) for w in('robot','human')}
         s.full=Image.open('assets/robot_full.png').convert('RGB');s.FU=crop(s.full,CW,CH);s.WI=crop(Image.open('assets/robot_wire.png').convert('RGB'),CW,CH);s.th=crop(s.full,150,165)
         m=Image.new('L',(CW*2,CH*2));ImageDraw.Draw(m).rounded_rectangle((0,0,CW*2-1,CH*2-1),72,fill=255);s.CM=m.resize((px(CW),px(CH)),Image.LANCZOS)
         s.SU=[s.subs(l) for l in s.L];s.cs=[]
@@ -189,27 +195,33 @@ class R:
             o=(ww-r[-1][2]-r[-1][3])/2
             for w,a,x,q in r:d.text((o+x,57+i*70),w,font=f,fill=OR if a else ('white' if l['who']=='human' else (190,247,230)),anchor='lm')
         return im
-    def frame(s,n):
-        t=n/F;i=max([j for j,l in enumerate(s.L) if t>=l['t0']-.12] or [0]);l=s.L[i];w=l['who'];lt=t-l['t0']+.12;talk=l['t0']<=t<=l['t1'];r=s.rms[n];m=0 if not talk or r<.035 else 1 if r<.12 else 2
-        a=1 if w=='human' or (l['_c']['type'] in('list','big','check') and l.get('card') and .25<lt<1.7) else 0;p=s.SP[w,a,m,1]
-        if n%97 in(40,41,42,43):b=s.SP[w,1 if w=='human' else 0,0,0];p=p.copy();y0,y1=(px(850),px(1022)) if w=='robot' else (px(960),px(1090));x0,x1=px(200),px(800);p[y0:y1,x0:x1]=b[y0:y1,x0:x1]
-        z=1+.035*min(lt/4,1);cy=1000;bg=cv2.warpAffine(s.BG[w],np.float32([[z,0,K*540*(1-z)],[0,z,K*cy*(1-z)]]),(OW,OH),borderMode=cv2.BORDER_REPLICATE)
-        sq=1+.007*math.sin(t*3.2)+(.012*min(r/.2,1) if talk else 0)+.03*math.exp(-lt*7)*math.cos(lt*22);py,dy=(1330,0) if w=='robot' else (1920,70);sh=.012*math.sin(t*1.7)
-        c=cv2.warpAffine(p,np.float32([[z*(2-sq),-sh*z,K*(540-z*540*(2-sq)+sh*z*py)],[0,z*sq,K*(cy*(1-z)+z*(py*(1-sq)+dy))]]),(OW,OH))
-        im=Image.fromarray(((bg*(1-c[...,3:])+c[...,:3])[...,::-1]*255).clip(0,255).astype(np.uint8));ct=t-s.cs[i];k=s.card(l['_c'],ct,(t-l['t0'])/(l['t1']-l['t0']),l);e=ease(ct*4);y=int(120-40*(1-e))
+    def frame(s,n,c):
+        t=n/F;i=max([j for j,l in enumerate(s.L) if t>=l['t0']-.12] or [0]);l=s.L[i];w=l['who'];lt=t-l['t0']+.12
+        z=1+.035*min(lt/4,1);cy=1000;dy=0 if w=='robot' else 70;wa=lambda im,d,b:cv2.warpAffine(im,np.float32([[z,0,K*540*(1-z)],[0,z,K*(cy*(1-z)+z*d)]]),(OW,OH),borderMode=b)
+        bg=wa(s.BG[w],0,cv2.BORDER_REPLICATE)[...,::-1].astype(np.float32);c=wa(c,dy,cv2.BORDER_CONSTANT).astype(np.float32)
+        im=Image.fromarray((bg*(1-c[...,3:]/255)+c[...,:3]).clip(0,255).astype(np.uint8));ct=t-s.cs[i];k=s.card(l['_c'],ct,(t-l['t0'])/(l['t1']-l['t0']),l);e=ease(ct*4);y=int(120-40*(1-e))
         im.paste((10,10,24),(px(70),px(y+12)),s.CM.point(lambda q:int(q*.35*e)));im.paste(k,(px(70),px(y)),s.CM.point(lambda q:int(q*e)));b=s.SU[i];im.paste(b,((OW-b.width)//2,int(px(1475)-b.height/2+px(14)*(1-ease(lt*7)))),b);return im
+def live(d,a,b,ls=None):
+    """Кадры героев из anim/stage.js: по одному RGBA-массиву на кадр"""
+    p=subprocess.Popen(['node','anim/render.cjs',d+'/tl.json',str(OW),str(OH),str(a),str(b)]+([','.join(map(str,ls))] if ls else []),stdout=subprocess.PIPE,stderr=subprocess.DEVNULL if ls else None)
+    for n in ls or range(a,b):
+        h=p.stdout.read(8);y,k=np.frombuffer(h,'<u4') if len(h)==8 else (0,1);x=p.stdout.read(int(k)*OW*4)
+        if len(h)<8 or len(x)<k*OW*4:die(f'анимация остановилась на кадре {n}')
+        c=np.zeros((OH,OW,4),np.uint8);c[OH-y-k:OH-y]=np.frombuffer(x,np.uint8).reshape(-1,OW,4)[::-1];yield n,c
+    p.wait()
 def part(d,k):
-    cv2.setNumThreads(1);r=R(d);q=r.N//4+1
-    p=subprocess.Popen(f'ffmpeg -v error -y -f rawvideo -pix_fmt rgb24 -s {OW}x{OH} -r {F} -i - -c:v libx264 -threads 1 -preset fast -crf 20 -pix_fmt yuv420p {d}/p{k}.mp4'.split(),stdin=subprocess.PIPE)
-    for n in range(k*q,min(k*q+q,r.N)):p.stdin.write(r.frame(n).tobytes())
+    cv2.setNumThreads(1);r=R(d);q=r.N//NP+1
+    p=subprocess.Popen(f'ffmpeg -v error -y -f rawvideo -pix_fmt rgb24 -s {OW}x{OH} -r {F} -i - -c:v libx264 -threads 1 -preset fast -rc-lookahead 15 -crf 20 -pix_fmt yuv420p {d}/p{k}.mp4'.split(),stdin=subprocess.PIPE)
+    for n,c in live(d,k*q,min(k*q+q,r.N)):p.stdin.write(r.frame(n,c).tobytes())
     p.stdin.close();sys.exit(p.wait())
 def main(i):
     e=load_ep(i);d=f'build/{i}';os.makedirs(d,exist_ok=True);bad,D=voice(e,d)
-    if any(subprocess.Popen.wait(p) for p in [subprocess.Popen([sys.executable,__file__,d,str(k)]) for k in range(4)]):die('сборка кадров')
-    open(d+'/l.txt','w').write(''.join(f"file 'p{k}.mp4'\n" for k in range(4)));o=f'videos/{i}.mp4'
+    if any(subprocess.Popen.wait(p) for p in [subprocess.Popen([sys.executable,__file__,d,str(k)]) for k in range(NP)]):die('сборка кадров')
+    open(d+'/l.txt','w').write(''.join(f"file 'p{k}.mp4'\n" for k in range(NP)));o=f'videos/{i}.mp4'
     subprocess.run(f'ffmpeg -v error -y -f concat -safe 0 -i {d}/l.txt -i {d}/mix.wav -c:v copy -af loudnorm=I=-15:TP=-1.5 -ar 48000 -c:a aac -b:a 160k -movflags +faststart -shortest {o}'.split(),check=True)
     r=R(d);S=Image.new('RGB',(7*270,480*math.ceil(len(r.L)/7)))
-    for j,l in enumerate(r.L):S.paste(r.frame(min(r.N-1,int((l['t0']+(l['t1']-l['t0'])*.92)*F))).resize((270,480)),(j%7*270,j//7*480))
+    ls=[min(r.N-1,int((l['t0']+(l['t1']-l['t0'])*.6)*F)) for l in r.L]
+    for j,(n,c) in enumerate(live(d,0,ls[-1]+1,ls)):S.paste(r.frame(n,c).resize((270,480)),(j%7*270,j//7*480))
     S.save(d+'/sheet.jpg');print(o,f'{os.path.getsize(o)/1e6:.1f} МБ; кадры: {d}/sheet.jpg')
     if D>58:die('ролик длиннее 58 с, сократите текст')
     if bad:die(f'неразборчивые реплики {bad}: перепишите проще или задайте say')

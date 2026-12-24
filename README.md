@@ -9,6 +9,7 @@
 
 - `episodes/ID.json`: сценарий, `videos/ID.mp4`: готовый ролик
 - `make.py`: озвучка (Supertonic 3), проверка речи (Whisper), карточки, субтитры, монтаж (FFmpeg)
-- `assets/`: готовые кадры персонажей 1440×2560, `scene/scene.py`: 3D-сцена для Blender (`bpy`), `scene/vrm/`: модель героини (CC0)
+- `anim/`: живая анимация. `stage.js` (скелет, мимика, речь, жесты), `hair.js` (волоски с физикой), `render.cjs` (кадры через Chromium). После правок запустить `anim/build.sh`
+- `assets/`: фоны комнат и кадры для карточек, `scene/scene.py`: 3D-сцена этих комнат для Blender (`bpy`), `scene/vrm/`: модель героини (CC0)
 - `published.json`: журнал публикаций
 - `DAILY.md`: порядок ежедневного выпуска
