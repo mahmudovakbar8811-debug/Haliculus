@@ -4,7 +4,9 @@ import sys,os,json,re,math,subprocess,difflib,numpy as np,cv2,soundfile as sf
 from concurrent.futures import ThreadPoolExecutor
 from PIL import Image,ImageDraw,ImageFont
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
-W,H,F,CW,CH=1080,1920,30,940,440
+W,H,F,CW,CH=1080,1920,30,940,440   # макет в координатах 1080x1920
+K=4/3;OW,OH=1440,2560               # настоящий размер кадра
+px=lambda v:int(round(v*K))
 INK,MINT,TEAL,OR,CR,MUT=(24,27,43),(70,214,178),(63,199,164),(255,167,92),(255,251,240),(110,114,140)
 CARDS={'split':('left','right'),'list':('title','items'),'check':('title','items'),'terminal':('lines',),'big':('value','label'),'chat':('prompt',),'compare':('left','right','left_items','right_items'),'wave':('title',),'render':()}
 def die(s):sys.exit('ОШИБКА: '+s)
@@ -66,17 +68,34 @@ def music(v,sr):
         i+=1
     y=y[:n]/abs(y).max();env=np.convolve(abs(v),np.ones(8000)/8000,'same');return (v+y*(.17-.09*np.minimum(env/.05,1))*np.minimum(1,np.arange(n)[::-1]/(sr*.9))).clip(-1,1)
 # ---------- картинка ----------
-fnt=lambda s,w='Bold':ImageFont.truetype(f'/usr/share/fonts/opentype/inter/Inter-{w}.otf',int(s))
-mono=lambda s:ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf',int(s))
+class Fo:
+    def __init__(s,p,z):s.size=z;s.f=ImageFont.truetype(p,max(1,z*K))
+    def getlength(s,t):return s.f.getlength(t)/K
+class Dr:
+    """ImageDraw, который принимает координаты макета и рисует в настоящем размере"""
+    def __init__(s,im):s.d=ImageDraw.Draw(im)
+    def _p(s,p):return [(x*K,y*K) for x,y in p] if isinstance(p[0],(tuple,list)) else [v*K for v in p]
+    def _k(s,o):
+        if 'width' in o:o['width']=px(o['width'])
+        return o
+    def rectangle(s,p,**o):s.d.rectangle(s._p(p),**s._k(o))
+    def ellipse(s,p,**o):s.d.ellipse(s._p(p),**s._k(o))
+    def polygon(s,p,**o):s.d.polygon(s._p(p),**s._k(o))
+    def line(s,p,**o):s.d.line(s._p(p),**s._k(o))
+    def rounded_rectangle(s,p,r,**o):s.d.rounded_rectangle(s._p(p),r*K,**s._k(o))
+    def text(s,p,t,font,**o):s.d.text((p[0]*K,p[1]*K),t,font=font.f,**o)
+fnt=lambda s,w='Bold':Fo(f'/usr/share/fonts/opentype/inter/Inter-{w}.otf',s)
+mono=lambda s:Fo('/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf',s)
 ease=lambda x:1-(1-min(max(x,0),1))**3
 def fit(t,w,s,k='Bold',f=None):
     f=f or (lambda z:fnt(z,k))
     while s>16 and f(s).getlength(t)>w:s-=1
     return f(s)
 def base(c):
-    im=Image.new('RGB',(CW,CH),c);return im,ImageDraw.Draw(im)
+    im=Image.new('RGB',(px(CW),px(CH)),c);return im,Dr(im)
 def ctr(d,x,y,t,f,c):d.text((x,y),t,font=f,fill=c,anchor='mm')
 def crop(im,w,h,cy=.52):
+    w,h=px(w),px(h)
     im=im.resize((w,int(im.height*w/im.width)),Image.LANCZOS);y=int(im.height*cy-h/2);return im.crop((0,y,w,y+h))
 class R:
     def __init__(s,d):
@@ -85,13 +104,13 @@ class R:
         def ld(p):
             im=cv2.imread(f'assets/{p}.png',-1).astype(np.float32)/255
             if im.shape[2]==4:im[...,:3]*=im[...,3:]
-            return cv2.resize(im,(W,H),interpolation=cv2.INTER_CUBIC).clip(0,1)
+            return cv2.resize(im,(OW,OH),interpolation=cv2.INTER_CUBIC).clip(0,1)
         s.BG={w:ld(w+'_bg')[...,:3] for w in('robot','human')};s.SP={}
         for w,a in(('robot',0),('robot',1),('human',1)):
             for m in range(3):s.SP[w,a,m,1]=ld(f'{w}_m{m}_e1_a{a}')
             if (w,a)!=('robot',1):s.SP[w,a,0,0]=ld(f'{w}_m0_e0_a{a}')
         s.full=Image.open('assets/robot_full.png').convert('RGB');s.FU=crop(s.full,CW,CH);s.WI=crop(Image.open('assets/robot_wire.png').convert('RGB'),CW,CH);s.th=crop(s.full,150,165)
-        m=Image.new('L',(CW*2,CH*2));ImageDraw.Draw(m).rounded_rectangle((0,0,CW*2-1,CH*2-1),72,fill=255);s.CM=m.resize((CW,CH),Image.LANCZOS)
+        m=Image.new('L',(CW*2,CH*2));ImageDraw.Draw(m).rounded_rectangle((0,0,CW*2-1,CH*2-1),72,fill=255);s.CM=m.resize((px(CW),px(CH)),Image.LANCZOS)
         s.SU=[s.subs(l) for l in s.L];s.cs=[]
         for i,l in enumerate(s.L):s.cs.append(l['t0']-.12 if l.get('card') else s.cs[-1])
     def card(s,c,t,ph,l):
@@ -141,7 +160,7 @@ class R:
                         if n>0:d.text((86,222+i*60),z[:n],font=fit(z,770,36,'Medium'),fill=(60,62,80),anchor='lm')
                         n-=len(z)
             else:
-                d.rounded_rectangle((360,40,880,245),34,fill=(222,228,250));im.paste(s.th,(382,60));g=c.get('file','пример.mp4');d.text((560,142),g,font=fit(g,300,36),fill=INK,anchor='lm')
+                d.rounded_rectangle((360,40,880,245),34,fill=(222,228,250));im.paste(s.th,(px(382),px(60)));g=c.get('file','пример.mp4');d.text((560,142),g,font=fit(g,300,36),fill=INK,anchor='lm')
                 d.rounded_rectangle((50,290,890,390),50,fill='white',outline=(205,200,186),width=3);d.text((90,340),q+('|' if int(t*3)%2 else ''),font=fit(p+'|',690,42,'SemiBold'),fill=INK,anchor='lm')
                 d.ellipse((800,300,880,380),fill=OR);d.polygon([(840,318),(862,346),(818,346)],fill='white');d.rectangle((834,344,846,362),fill='white')
         elif k=='wave':
@@ -150,8 +169,8 @@ class R:
             for i in range(n):h=12+240*min(1,3*float(np.sqrt(np.mean(q[i*z:(i+1)*z]**2))));x=54+i*13.2;d.rounded_rectangle((x,265-h/2,x+8,265+h/2),4,fill=MINT if i/n<ph else (78,84,120))
         else:
             im=s.WI.copy();x=int(CW*ease((t-1)/1.4))
-            if x>0:im.paste(s.FU.crop((0,0,x,CH)),(0,0))
-            d=ImageDraw.Draw(im)
+            if x>0:im.paste(s.FU.crop((0,0,px(x),px(CH))),(0,0))
+            d=Dr(im)
             if 0<x<CW:d.rectangle((x-4,0,x+4,CH),fill='white')
         return im
     def subs(s,l):
@@ -165,7 +184,7 @@ class R:
             if x+q>800:rows.append([]);x=0
             rows[-1].append((w,a,x,q));x+=q+sp
         if len(rows)>3:die('слишком длинная реплика: '+l['text'])
-        h=len(rows)*70+44;ww=int(max(r[-1][2]+r[-1][3] for r in rows))+72;im=Image.new('RGBA',(ww,h));d=ImageDraw.Draw(im);d.rounded_rectangle((0,0,ww-1,h-1),28,fill=(18,18,32,222))
+        h=len(rows)*70+44;ww=int(max(r[-1][2]+r[-1][3] for r in rows))+72;im=Image.new('RGBA',(px(ww),px(h)));d=Dr(im);d.rounded_rectangle((0,0,ww-1,h-1),28,fill=(18,18,32,222))
         for i,r in enumerate(rows):
             o=(ww-r[-1][2]-r[-1][3])/2
             for w,a,x,q in r:d.text((o+x,57+i*70),w,font=f,fill=OR if a else ('white' if l['who']=='human' else (190,247,230)),anchor='lm')
@@ -173,15 +192,15 @@ class R:
     def frame(s,n):
         t=n/F;i=max([j for j,l in enumerate(s.L) if t>=l['t0']-.12] or [0]);l=s.L[i];w=l['who'];lt=t-l['t0']+.12;talk=l['t0']<=t<=l['t1'];r=s.rms[n];m=0 if not talk or r<.035 else 1 if r<.12 else 2
         a=1 if w=='human' or (l['_c']['type'] in('list','big','check') and l.get('card') and .25<lt<1.7) else 0;p=s.SP[w,a,m,1]
-        if n%97 in(40,41,42,43):b=s.SP[w,1 if w=='human' else 0,0,0];p=p.copy();y0,y1=(830,1062) if w=='robot' else (770,945);p[y0:y1,200:800]=b[y0:y1,200:800]
-        z=1+.035*min(lt/4,1);cy=1000;bg=cv2.warpAffine(s.BG[w],np.float32([[z,0,540*(1-z)],[0,z,cy*(1-z)]]),(W,H),borderMode=cv2.BORDER_REPLICATE)
-        sq=1+.007*math.sin(t*3.2)+(.012*min(r/.2,1) if talk else 0)+.03*math.exp(-lt*7)*math.cos(lt*22);py,dy=(1330,0) if w=='robot' else (1920,90);sh=.012*math.sin(t*1.7)
-        c=cv2.warpAffine(p,np.float32([[z*(2-sq),-sh*z,540-z*540*(2-sq)+sh*z*py],[0,z*sq,cy*(1-z)+z*(py*(1-sq)+dy)]]),(W,H))
+        if n%97 in(40,41,42,43):b=s.SP[w,1 if w=='human' else 0,0,0];p=p.copy();y0,y1=(px(850),px(1022)) if w=='robot' else (px(960),px(1090));x0,x1=px(200),px(800);p[y0:y1,x0:x1]=b[y0:y1,x0:x1]
+        z=1+.035*min(lt/4,1);cy=1000;bg=cv2.warpAffine(s.BG[w],np.float32([[z,0,K*540*(1-z)],[0,z,K*cy*(1-z)]]),(OW,OH),borderMode=cv2.BORDER_REPLICATE)
+        sq=1+.007*math.sin(t*3.2)+(.012*min(r/.2,1) if talk else 0)+.03*math.exp(-lt*7)*math.cos(lt*22);py,dy=(1330,0) if w=='robot' else (1920,70);sh=.012*math.sin(t*1.7)
+        c=cv2.warpAffine(p,np.float32([[z*(2-sq),-sh*z,K*(540-z*540*(2-sq)+sh*z*py)],[0,z*sq,K*(cy*(1-z)+z*(py*(1-sq)+dy))]]),(OW,OH))
         im=Image.fromarray(((bg*(1-c[...,3:])+c[...,:3])[...,::-1]*255).clip(0,255).astype(np.uint8));ct=t-s.cs[i];k=s.card(l['_c'],ct,(t-l['t0'])/(l['t1']-l['t0']),l);e=ease(ct*4);y=int(120-40*(1-e))
-        im.paste((10,10,24),(70,y+12),s.CM.point(lambda q:int(q*.35*e)));im.paste(k,(70,y),s.CM.point(lambda q:int(q*e)));b=s.SU[i];im.paste(b,((W-b.width)//2,int(1475-b.height/2+14*(1-ease(lt*7)))),b);return im
+        im.paste((10,10,24),(px(70),px(y+12)),s.CM.point(lambda q:int(q*.35*e)));im.paste(k,(px(70),px(y)),s.CM.point(lambda q:int(q*e)));b=s.SU[i];im.paste(b,((OW-b.width)//2,int(px(1475)-b.height/2+px(14)*(1-ease(lt*7)))),b);return im
 def part(d,k):
     cv2.setNumThreads(1);r=R(d);q=r.N//4+1
-    p=subprocess.Popen(f'ffmpeg -v error -y -f rawvideo -pix_fmt rgb24 -s {W}x{H} -r {F} -i - -c:v libx264 -threads 1 -preset fast -crf 22 -pix_fmt yuv420p {d}/p{k}.mp4'.split(),stdin=subprocess.PIPE)
+    p=subprocess.Popen(f'ffmpeg -v error -y -f rawvideo -pix_fmt rgb24 -s {OW}x{OH} -r {F} -i - -c:v libx264 -threads 1 -preset fast -crf 20 -pix_fmt yuv420p {d}/p{k}.mp4'.split(),stdin=subprocess.PIPE)
     for n in range(k*q,min(k*q+q,r.N)):p.stdin.write(r.frame(n).tobytes())
     p.stdin.close();sys.exit(p.wait())
 def main(i):
