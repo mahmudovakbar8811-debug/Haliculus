@@ -85,7 +85,7 @@ def voice(e,d):
         for i in range(k,len(L),4):
             x=(L[i].get('say') or L[i]['text']).replace('*','');b=(-1,)
             for _ in range(3):
-                g=s.GenerationConfig();g.sid,v0,up=SP[L[i]['who']];dm=mood(L[i]);v0*=dm[1];up+=dm[0];g.speed=v0/2**(up/12);g.num_steps=16;g.extra['lang']='ru'
+                g=s.GenerationConfig();g.sid,v0,up=SP[L[i]['who']];dm=mood(L[i]);v0*=dm[1]*e.get('tempo',1);up+=dm[0];g.speed=v0/2**(up/12);g.num_steps=16;g.extra['lang']='ru'
                 u=t.generate(x,g);y=pitch(np.array(u.samples,dtype='float32'),up)
                 if not len(y):continue
                 q=r.create_stream();q.accept_waveform(u.sample_rate,y);r.decode_stream(q);h=q.result.text;v=difflib.SequenceMatcher(None,n(x),n(h)).ratio()
