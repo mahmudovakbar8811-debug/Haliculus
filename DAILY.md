@@ -1,6 +1,6 @@
 # Один выпуск = один ролик
 
-Канал: ManKlip, id `UCSaq2Bn6V_EoB3AGgC0hFdA`. Загрузка через Zapier, действие `youtube_upload_video`.
+Канал: «Спроси робота» (раньше ManKlip), id `UCSaq2Bn6V_EoB3AGgC0hFdA`. Загрузка через Zapier, действие `youtube_upload_video`.
 
 1. `git pull --ff-only`, затем `./setup.sh`. Прочитать `published.json`.
 2. Если за последние 3 часа ролик уже опубликован или сегодня (по Москве) их уже 3, закончить. Запись со статусом `uploading` означает прерванный выпуск: сначала найти ролик на канале по названию. Если он есть, дописать id и не загружать повторно. Записи с `"extra": true` (вне расписания) в этих лимитах не считать.
@@ -13,7 +13,7 @@
 4. `.venv/bin/python make.py ID`. При «ОШИБКА» исправить сценарий и собрать снова, максимум 3 попытки.
 5. Открыть `build/ID/sheet.jpg` и проверить текст, карточки и субтитры. Есть брак: исправить или пропустить выпуск.
 6. Записать в `published.json` статус `uploading`, закоммитить сценарий, ролик и журнал в `main`, отправить.
-7. Загрузить: `video` = `https://raw.githubusercontent.com/mahmudovakbar8811-debug/Haliculus/main/videos/ID.mp4`, `title`, `description`, `tags` из сценария, `privacy_status` = `public`, `made_for_kids` = `false`, `category_id` = `28`, язык `ru`.
+7. Загрузить: `video` = `https://raw.githubusercontent.com/mahmudovakbar8811-debug/Haliculus/ХЕШ_КОММИТА/videos/ID.mp4` (с хешем не попадётся старая копия), `title`, `description`, `tags` из сценария, `privacy_status` = `public`, `made_for_kids` = `false`, `category_id` = `28`, язык `ru`.
    При неясной ошибке сначала проверить канал и только потом повторять, один раз.
 8. Записать id, время и статус `public`, закоммитить и отправить.
 9. Сообщить владельцу одной строкой: название и ссылка, либо почему выпуск пропущен.
@@ -24,4 +24,4 @@
 - `emo`: happy, joy, think, surprised, doubt, sad, wink.
 - `ges` девушки: open, shrug, point, wave, chin, fists, hands. Робота: open, open2, point, shrug, wave, hands, count1, count2, count3.
 
-Сборка кадров занимает несколько минут, запускать в фоне. Нужны Node и Chromium с Playwright, в облачной среде они уже есть.
+Сборка занимает около 9 минут и до 11 ГБ памяти: запускать в фоне и ничего тяжёлого рядом не держать. Нужны Node и Chromium с Playwright, в облачной среде они уже есть.
