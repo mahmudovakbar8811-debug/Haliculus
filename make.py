@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""episodes/ID.json -> videos/ID.mp4 и build/ID/sheet.jpg. Запуск: .venv/bin/python make.py ID"""
+import sys,os,json,re,math,subprocess,difflib,numpy as np,cv2,soundfile as sf
+from concurrent.futures import ThreadPoolExecutor
+from PIL import Image,ImageDraw,ImageFont
+os.chdir(os.path.dirname(os.path.abspath(__file__)))
+W,H,F,CW,CH=1080,1920,30,940,440
+INK,MINT,TEAL,OR,CR,MUT=(24,27,43),(70,214,178),(63,199,164),(255,167,92),(255,251,240),(110,114,140)
+CARDS={'split':('left','right'),'list':('title','items'),'check':('title','items'),'terminal':('lines',),'big':('value','label'),'chat':('prompt',),'compare':('left','right','left_items','right_items'),'wave':('title',),'render':()}
+def die(s):sys.exit('ОШИБКА: '+s)
+def load_ep(i):
+    e=json.load(open(f'episodes/{i}.json'));c=None
+    if not(0<len(e['title'])<=100):die('title: от 1 до 100 знаков')
+    if not e.get('description'):die('нет description')
+    for n,l in enumerate(e['lines']):
+        if l['who'] not in('human','robot'):die(f'реплика {n}: who')
+        if l.get('card'):
+            c=l['card'];t=c.get('type')
+            if t not in CARDS:die(f'реплика {n}: тип карточки {t}')
+            for k in CARDS[t]:
+                if k not in c:die(f'реплика {n}: в карточке нет {k}')
+        if not c:die('у первой реплики должна быть карточка')
+        l['_c']=c
+    return e
+# ---------- голос ----------
+def voice(e,d):
+    import sherpa_onnx as s
+    m='.models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/';a='.models/sherpa-onnx-whisper-base/base-'
+    SP={'robot':(5,1.05),'human':(1,1.08)};L=e['lines'];n=lambda x:re.sub(r'[^а-яa-z0-9]','',x.lower().replace('ё','е'))
+    def work(k):
+        t=s.OfflineTts(s.OfflineTtsConfig(model=s.OfflineTtsModelConfig(supertonic=s.OfflineTtsSupertonicModelConfig(duration_predictor=m+'duration_predictor.int8.onnx',text_encoder=m+'text_encoder.int8.onnx',vector_estimator=m+'vector_estimator.int8.onnx',vocoder=m+'vocoder.int8.onnx',tts_json=m+'tts.json',unicode_indexer=m+'unicode_indexer.bin',voice_style=m+'voice.bin'),num_threads=1)))
+        r=s.OfflineRecognizer.from_whisper(encoder=a+'encoder.int8.onnx',decoder=a+'decoder.int8.onnx',tokens=a+'tokens.txt',language='ru',num_threads=1);o={}
+        for i in range(k,len(L),4):
+            x=(L[i].get('say') or L[i]['text']).replace('*','');b=(-1,)
+            for _ in range(3):
+                g=s.GenerationConfig();g.sid,g.speed=SP[L[i]['who']];g.num_steps=16;g.extra['lang']='ru'
+                u=t.generate(x,g);y=np.array(u.samples,dtype='float32')
+                if not len(y):continue
+                q=r.create_stream();q.accept_waveform(u.sample_rate,y);r.decode_stream(q);h=q.result.text;v=difflib.SequenceMatcher(None,n(x),n(h)).ratio()
+                if v>b[0]:b=(v,y,u.sample_rate,h)
+            if b[0]<0:raise RuntimeError('пустой звук: '+x)
+            o[i]=b
+        return o
+    A={}
+    with ThreadPoolExecutor(4) as p:
+        for o in p.map(work,range(4)):A.update(o)
+    t=.35;au=[];bad=[]
+    for i,l in enumerate(L):
+        q,y,SR,h=A[i];k=np.where(abs(y)>.015)[0];y=y[max(0,k[0]-1200):k[-1]+3000];y=y*(.1/np.sqrt(np.mean(y[abs(y)>.02]**2)))
+        l['t0'],l['t1']=t,t+len(y)/SR;au.append((t,y));t=l['t1']+.22
+        print(('!! ' if q<.75 else '   ')+f'{q:.2f} {l["text"]} => {h}')
+        if q<.75:bad.append(i)
+    D=t+1;z=np.zeros(int(D*SR)+SR)
+    for q,y in au:k=int(q*SR);z[k:k+len(y)]+=y
+    z=z[:int(D*SR)];z*=.8/abs(z).max();sf.write(d+'/voice.wav',z,SR);sf.write(d+'/mix.wav',music(z,SR),SR)
+    json.dump(dict(dur=D,lines=L),open(d+'/tl.json','w'),ensure_ascii=False);print(f'длина {D:.1f} с');return bad,D
+def music(v,sr):
+    n=len(v);y=np.zeros(n+sr*3);b=60/92;ch=[(57,60,64,67),(53,57,60,64),(48,55,60,64),(55,59,62,65)];rng=np.random.default_rng(1);i=0
+    def note(t,m,d,a,h):
+        k=int(t*sr)
+        if k>=n:return
+        x=np.arange(int(d*sr*3))/sr;f=440*2**((m-69)/12);s=sum(np.sin(2*np.pi*f*q*x)/q**2.2 for q in range(1,h+1))*np.exp(-x/d)*np.minimum(x/.006,1)*a;s=s[:len(y)-k];y[k:k+len(s)]+=s
+    while i*b/2<n/sr:
+        c=ch[(i//8)%4];note(i*b/2,c[[0,2,1,3,2,1,3,2][i%8]]+12,.28,.10,4)
+        if i%8==0:note(i*b/2,c[0]-12,.9,.22,3)
+        i+=1
+    y=y[:n]/abs(y).max();env=np.convolve(abs(v),np.ones(8000)/8000,'same');return (v+y*(.17-.09*np.minimum(env/.05,1))*np.minimum(1,np.arange(n)[::-1]/(sr*.9))).clip(-1,1)
+# ---------- картинка ----------
+fnt=lambda s,w='Bold':ImageFont.truetype(f'/usr/share/fonts/opentype/inter/Inter-{w}.otf',int(s))
+mono=lambda s:ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf',int(s))
+ease=lambda x:1-(1-min(max(x,0),1))**3
+def fit(t,w,s,k='Bold',f=None):
+    f=f or (lambda z:fnt(z,k))
+    while s>16 and f(s).getlength(t)>w:s-=1
+    return f(s)
+def base(c):
+    im=Image.new('RGB',(CW,CH),c);return im,ImageDraw.Draw(im)
+def ctr(d,x,y,t,f,c):d.text((x,y),t,font=f,fill=c,anchor='mm')
+def crop(im,w,h,cy=.52):
+    im=im.resize((w,int(im.height*w/im.width)),Image.LANCZOS);y=int(im.height*cy-h/2);return im.crop((0,y,w,y+h))
+class R:
+    def __init__(s,d):
+        s.d=d;T=json.load(open(d+'/tl.json'));s.L=T['lines'];s.D=T['dur'];s.N=int(s.D*F);s.v,s.SR=sf.read(d+'/voice.wav')
+        s.rms=[np.sqrt(np.mean(s.v[int(i/F*s.SR):int((i+1)/F*s.SR)]**2)+1e-9) for i in range(s.N)]
+        def ld(p):
+            im=cv2.imread(f'assets/{p}.png',-1).astype(np.float32)/255
+            if im.shape[2]==4:im[...,:3]*=im[...,3:]
+            return cv2.resize(im,(W,H),interpolation=cv2.INTER_CUBIC).clip(0,1)
+        s.BG={w:ld(w+'_bg')[...,:3] for w in('robot','human')};s.SP={}
+        for w,a in(('robot',0),('robot',1),('human',1)):
+            for m in range(3):s.SP[w,a,m,1]=ld(f'{w}_m{m}_e1_a{a}')
+            if (w,a)!=('robot',1):s.SP[w,a,0,0]=ld(f'{w}_m0_e0_a{a}')
+        s.full=Image.open('assets/robot_full.png').convert('RGB');s.FU=crop(s.full,CW,CH);s.WI=crop(Image.open('assets/robot_wire.png').convert('RGB'),CW,CH);s.th=crop(s.full,150,165)
+        m=Image.new('L',(CW*2,CH*2));ImageDraw.Draw(m).rounded_rectangle((0,0,CW*2-1,CH*2-1),72,fill=255);s.CM=m.resize((CW,CH),Image.LANCZOS)
+        s.SU=[s.subs(l) for l in s.L];s.cs=[]
+        for i,l in enumerate(s.L):s.cs.append(l['t0']-.12 if l.get('card') else s.cs[-1])
+    def card(s,c,t,ph,l):
+        k=c['type']
+        if k in('split','compare'):
+            im,d=base(CR);d.rectangle((CW//2,0,CW,CH),fill=(255,214,160))
+            for x,z in((235,'left'),(705,'right')):ctr(d,x,62,c[z],fit(c[z],420,42,'ExtraBold'),INK)
+            if k=='split':
+                for i,w in enumerate((350,280,320,180)):d.rounded_rectangle((60,135+i*62,60+max(26,w*ease(t*1.6-i*.35)),161+i*62),13,fill=(190,186,172))
+                d.rounded_rectangle((540,115,870,385),28,fill=TEAL);r=58+5*math.sin(t*5);d.ellipse((705-r,250-r,705+r,250+r),fill=CR);d.polygon([(688,220),(688,280),(738,250)],fill=INK)
+            else:
+                for x,z,o in((36,'left_items',0),(506,'right_items',.5)):
+                    for i,q in enumerate(c[z][:3]):
+                        if t>.3+o+i*.35:d.rounded_rectangle((x,122+i*98,x+398,202+i*98),22,fill='white' if x>400 else (236,229,208));ctr(d,x+199,162+i*98,q,fit(q,366,34,'SemiBold'),INK)
+        elif k=='list':
+            im,d=base(CR);d.text((50,32),c['title'],font=fit(c['title'],840,42,'ExtraBold'),fill=INK);n=int(t*60)
+            for i,q in enumerate(c['items'][:4]):
+                y=118+i*78
+                if n>0:d.rounded_rectangle((50,y,62,y+46),6,fill=TEAL if i%2==0 else (242,177,52));d.text((84,y+23),q[:n],font=fit(q,800,36,'Medium'),fill=(60,62,80),anchor='lm')
+                n-=len(q)
+        elif k=='check':
+            im,d=base(CR);d.text((50,32),c['title'],font=fit(c['title'],840,42,'ExtraBold'),fill=INK)
+            for i,q in enumerate(c['items'][:3]):
+                y=128+i*98;on=t>.6+i*.5;d.rounded_rectangle((54,y,114,y+60),16,fill=TEAL if on else 'white',outline=TEAL,width=4)
+                if on:d.line([(69,y+31),(80,y+43),(100,y+18)],fill='white',width=8,joint='curve')
+                d.text((142,y+30),q,font=fit(q,740,40,'SemiBold'),fill=INK,anchor='lm')
+        elif k=='terminal':
+            im,d=base((22,26,38));n=int(t*55)
+            for i,z in enumerate(((255,95,87),(254,188,46),(40,200,64))):d.ellipse((36+i*40,32,60+i*40,56),fill=z)
+            d.text((CW-40,44),c.get('title','терминал'),font=fnt(28,'Medium'),fill=(140,146,175),anchor='rm');z=max(c['lines'],key=len);f=fit(z,850,38,f=mono)
+            for i,q in enumerate(c['lines'][:5]):
+                if n>0:d.text((44,96+i*62),q[:n],font=f,fill=MINT if i==0 or i==len(c['lines'])-1 else (226,230,245))
+                n-=len(q)
+        elif k=='big':
+            im,d=base(INK);f=fit(c['value'],820,170,'Black');ctr(d,CW/2,165,c['value'],fnt(f.size*(.6+.4*ease(t*2.5)),'Black'),OR);ctr(d,CW/2,285,c['label'],fit(c['label'],840,38,'SemiBold'),'white');h=c.get('chips',[])[:4]
+            for i,q in enumerate(h):
+                x=(CW-len(h)*212+18)/2+i*212
+                if t>.35+i*.18:d.rounded_rectangle((x,338,x+194,400),31,fill=(52,58,92));ctr(d,x+97,369,q,fit(q,174,30),MINT)
+        elif k=='chat':
+            im,d=base(CR);p=c['prompt'];a=c.get('reply');q=p[:int(max(0,t-.4)*22)]
+            if a:
+                f=fit(p,760,38,'SemiBold');w=f.getlength(p)+60;d.rounded_rectangle((890-w,50,890,140),34,fill=(222,228,250))
+                d.text((920-w,95),q,font=f,fill=INK,anchor='lm');u=t-.7-len(p)/22
+                if u>0:
+                    d.rounded_rectangle((50,175,890,390),34,fill='white',outline=(205,200,186),width=3);x=a if isinstance(a,list) else [a];n=int(u*32)
+                    for i,z in enumerate(x[:3]):
+                        if n>0:d.text((86,222+i*60),z[:n],font=fit(z,770,36,'Medium'),fill=(60,62,80),anchor='lm')
+                        n-=len(z)
+            else:
+                d.rounded_rectangle((360,40,880,245),34,fill=(222,228,250));im.paste(s.th,(382,60));g=c.get('file','пример.mp4');d.text((560,142),g,font=fit(g,300,36),fill=INK,anchor='lm')
+                d.rounded_rectangle((50,290,890,390),50,fill='white',outline=(205,200,186),width=3);d.text((90,340),q+('|' if int(t*3)%2 else ''),font=fit(p+'|',690,42,'SemiBold'),fill=INK,anchor='lm')
+                d.ellipse((800,300,880,380),fill=OR);d.polygon([(840,318),(862,346),(818,346)],fill='white');d.rectangle((834,344,846,362),fill='white')
+        elif k=='wave':
+            im,d=base(INK);d.text((50,34),c['title'],font=fit(c['title'],480,42,'ExtraBold'),fill='white');g=c.get('note','');d.text((CW-50,46),g,font=fit(g,340,32,'Medium'),fill=(170,176,205),anchor='ra')
+            q=s.v[int(l['t0']*s.SR):int(l['t1']*s.SR)];n=64;z=len(q)//n
+            for i in range(n):h=12+240*min(1,3*float(np.sqrt(np.mean(q[i*z:(i+1)*z]**2))));x=54+i*13.2;d.rounded_rectangle((x,265-h/2,x+8,265+h/2),4,fill=MINT if i/n<ph else (78,84,120))
+        else:
+            im=s.WI.copy();x=int(CW*ease((t-1)/1.4))
+            if x>0:im.paste(s.FU.crop((0,0,x,CH)),(0,0))
+            d=ImageDraw.Draw(im)
+            if 0<x<CW:d.rectangle((x-4,0,x+4,CH),fill='white')
+        return im
+    def subs(s,l):
+        f=fnt(54);tok=[];acc=False;sp=f.getlength(' ');rows=[[]];x=0
+        for w in l['text'].split():
+            a=acc or w.startswith('*');acc=True if w.startswith('*') else acc
+            if '*' in w[1:]:acc=False
+            tok.append((w.replace('*',''),a))
+        for w,a in tok:
+            q=f.getlength(w)
+            if x+q>800:rows.append([]);x=0
+            rows[-1].append((w,a,x,q));x+=q+sp
+        if len(rows)>3:die('слишком длинная реплика: '+l['text'])
+        h=len(rows)*70+44;ww=int(max(r[-1][2]+r[-1][3] for r in rows))+72;im=Image.new('RGBA',(ww,h));d=ImageDraw.Draw(im);d.rounded_rectangle((0,0,ww-1,h-1),28,fill=(18,18,32,222))
+        for i,r in enumerate(rows):
+            o=(ww-r[-1][2]-r[-1][3])/2
+            for w,a,x,q in r:d.text((o+x,57+i*70),w,font=f,fill=OR if a else ('white' if l['who']=='human' else (190,247,230)),anchor='lm')
+        return im
+    def frame(s,n):
+        t=n/F;i=max([j for j,l in enumerate(s.L) if t>=l['t0']-.12] or [0]);l=s.L[i];w=l['who'];lt=t-l['t0']+.12;talk=l['t0']<=t<=l['t1'];r=s.rms[n];m=0 if not talk or r<.035 else 1 if r<.12 else 2
+        a=1 if w=='human' or (l['_c']['type'] in('list','big','check') and l.get('card') and .25<lt<1.7) else 0;p=s.SP[w,a,m,1]
+        if n%97 in(40,41,42,43):b=s.SP[w,1 if w=='human' else 0,0,0];p=p.copy();y0,y1=(830,1062) if w=='robot' else (770,945);p[y0:y1,200:800]=b[y0:y1,200:800]
+        z=1+.035*min(lt/4,1);cy=1000;bg=cv2.warpAffine(s.BG[w],np.float32([[z,0,540*(1-z)],[0,z,cy*(1-z)]]),(W,H),borderMode=cv2.BORDER_REPLICATE)
+        sq=1+.007*math.sin(t*3.2)+(.012*min(r/.2,1) if talk else 0)+.03*math.exp(-lt*7)*math.cos(lt*22);py,dy=(1330,0) if w=='robot' else (1920,90);sh=.012*math.sin(t*1.7)
+        c=cv2.warpAffine(p,np.float32([[z*(2-sq),-sh*z,540-z*540*(2-sq)+sh*z*py],[0,z*sq,cy*(1-z)+z*(py*(1-sq)+dy)]]),(W,H))
+        im=Image.fromarray(((bg*(1-c[...,3:])+c[...,:3])[...,::-1]*255).clip(0,255).astype(np.uint8));ct=t-s.cs[i];k=s.card(l['_c'],ct,(t-l['t0'])/(l['t1']-l['t0']),l);e=ease(ct*4);y=int(120-40*(1-e))
+        im.paste((10,10,24),(70,y+12),s.CM.point(lambda q:int(q*.35*e)));im.paste(k,(70,y),s.CM.point(lambda q:int(q*e)));b=s.SU[i];im.paste(b,((W-b.width)//2,int(1475-b.height/2+14*(1-ease(lt*7)))),b);return im
+def part(d,k):
+    cv2.setNumThreads(1);r=R(d);q=r.N//4+1
+    p=subprocess.Popen(f'ffmpeg -v error -y -f rawvideo -pix_fmt rgb24 -s {W}x{H} -r {F} -i - -c:v libx264 -threads 1 -preset fast -crf 22 -pix_fmt yuv420p {d}/p{k}.mp4'.split(),stdin=subprocess.PIPE)
+    for n in range(k*q,min(k*q+q,r.N)):p.stdin.write(r.frame(n).tobytes())
+    p.stdin.close();sys.exit(p.wait())
+def main(i):
+    e=load_ep(i);d=f'build/{i}';os.makedirs(d,exist_ok=True);bad,D=voice(e,d)
+    if any(subprocess.Popen.wait(p) for p in [subprocess.Popen([sys.executable,__file__,d,str(k)]) for k in range(4)]):die('сборка кадров')
+    open(d+'/l.txt','w').write(''.join(f"file 'p{k}.mp4'\n" for k in range(4)));o=f'videos/{i}.mp4'
+    subprocess.run(f'ffmpeg -v error -y -f concat -safe 0 -i {d}/l.txt -i {d}/mix.wav -c:v copy -af loudnorm=I=-15:TP=-1.5 -ar 48000 -c:a aac -b:a 160k -movflags +faststart -shortest {o}'.split(),check=True)
+    r=R(d);S=Image.new('RGB',(7*270,480*math.ceil(len(r.L)/7)))
+    for j,l in enumerate(r.L):S.paste(r.frame(min(r.N-1,int((l['t0']+(l['t1']-l['t0'])*.92)*F))).resize((270,480)),(j%7*270,j//7*480))
+    S.save(d+'/sheet.jpg');print(o,f'{os.path.getsize(o)/1e6:.1f} МБ; кадры: {d}/sheet.jpg')
+    if D>58:die('ролик длиннее 58 с, сократите текст')
+    if bad:die(f'неразборчивые реплики {bad}: перепишите проще или задайте say')
+if __name__=='__main__':
+    if len(sys.argv)==3:part(sys.argv[1],int(sys.argv[2]))
+    main(sys.argv[1])
