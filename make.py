@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from PIL import Image,ImageDraw,ImageFont
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 W,H,F,CW,CH=1080,1920,30,940,440   # макет в координатах 1080x1920
+CH_N=110                            # кадров в куске: каждый кусок рисует свежий браузер, чтобы не копилась память
 NP=3                                # сборщиков кадров сразу (около 2,5 ГБ памяти на каждого)
 K=4/3;OW,OH=1440,2560               # настоящий размер кадра
 px=lambda v:int(round(v*K))
@@ -222,14 +223,28 @@ def live(d,a,b,ls=None):
         c=np.zeros((OH,OW,4),np.uint8);c[OH-y-k:OH-y]=np.frombuffer(x,np.uint8).reshape(-1,OW,4)[::-1];yield n,c
     p.wait()
 def part(d,k):
-    cv2.setNumThreads(1);r=R(d);q=r.N//NP+1
-    p=subprocess.Popen(f'ffmpeg -v error -y -f rawvideo -pix_fmt rgb24 -s {OW}x{OH} -r {F} -i - -c:v libx264 -threads 1 -preset fast -rc-lookahead 15 -crf 20 -pix_fmt yuv420p {d}/p{k}.mp4'.split(),stdin=subprocess.PIPE)
+    cv2.setNumThreads(1);r=R(d);q=CH_N
+    p=subprocess.Popen(f'ffmpeg -v error -y -f rawvideo -pix_fmt rgb24 -s {OW}x{OH} -r {F} -i - -c:v libx264 -threads 1 -preset fast -rc-lookahead 15 -crf 20 -pix_fmt yuv420p {d}/t{k}.mp4'.split(),stdin=subprocess.PIPE)
     for n,c in live(d,k*q,min(k*q+q,r.N)):p.stdin.write(r.frame(n,c).tobytes())
-    p.stdin.close();sys.exit(p.wait())
+    p.stdin.close()
+    if p.wait():sys.exit(1)
+    os.replace(f'{d}/t{k}.mp4',f'{d}/p{k}.mp4');sys.exit()
 def main(i):
-    e=load_ep(i);d=f'build/{i}';os.makedirs(d,exist_ok=True);bad,D=voice(e,d)
-    if any(subprocess.Popen.wait(p) for p in [subprocess.Popen([sys.executable,__file__,d,str(k)]) for k in range(NP)]):die('сборка кадров')
-    open(d+'/l.txt','w').write(''.join(f"file 'p{k}.mp4'\n" for k in range(NP)));o=f'videos/{i}.mp4'
+    e=load_ep(i);d=f'build/{i}';os.makedirs(d,exist_ok=True)
+    if os.environ.get('RESUME'):bad,D=[],json.load(open(d+'/tl.json'))['dur']  # продолжить прерванную сборку: RESUME=1
+    else:
+        for x in os.listdir(d):
+            if re.fullmatch(r'[pt]\d+\.mp4',x):os.remove(f'{d}/{x}')
+        bad,D=voice(e,d)
+    n=math.ceil(int(D*F)/CH_N)
+    def seg(k):
+        if os.path.exists(f'{d}/p{k}.mp4'):return True
+        for _ in range(3):
+            if subprocess.run([sys.executable,__file__,d,str(k)]).returncode==0:return True
+            print(f'кусок {k}: повтор',flush=True)
+    with ThreadPoolExecutor(NP) as p:
+        if not all(p.map(seg,range(n))):die('сборка кадров')
+    open(d+'/l.txt','w').write(''.join(f"file 'p{k}.mp4'\n" for k in range(n)));o=f'videos/{i}.mp4'
     subprocess.run(f'ffmpeg -v error -y -f concat -safe 0 -i {d}/l.txt -i {d}/mix.wav -c:v copy -af loudnorm=I=-15:TP=-1.5 -ar 48000 -c:a aac -b:a 160k -movflags +faststart -shortest {o}'.split(),check=True)
     r=R(d);S=Image.new('RGB',(7*270,480*math.ceil(len(r.L)/7)))
     ls=[min(r.N-1,int((l['t0']+(l['t1']-l['t0'])*.6)*F)) for l in r.L]

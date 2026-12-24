@@ -26,4 +26,4 @@
 - `emo`: happy, joy, think, surprised, doubt, sad, wink; у девушки ещё shy (румянец), pout (дуется), smug (хитрая). От первой эмоции зависит и её голос.
 - `ges` девушки: open, shrug, point, wave, chin, fists, hands, cross (руки скрещены), cheeks (ладони у щёк). Робота: open, open2, point, shrug, wave, hands, count1, count2, count3.
 
-Сборка занимает 10-15 минут и до 11 ГБ памяти: запускать в фоне и ничего тяжёлого рядом не держать. Нужны Node и Chromium с Playwright, в облачной среде они уже есть.
+Сборка занимает 10-15 минут и до 10 ГБ памяти: запускать в фоне и ничего тяжёлого рядом не держать. Прерванную сборку продолжает `RESUME=1 .venv/bin/python make.py ID`. Нужны Node и Chromium с Playwright, в облачной среде они уже есть.
