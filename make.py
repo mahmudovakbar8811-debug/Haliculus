@@ -71,7 +71,8 @@ def pitch(y,up):
     m=len(y)+8000;q=int(m/2**(up/12));f=np.fft.rfft(np.pad(y,4000));return (np.fft.irfft(f[:q//2+1],q)*q/m).astype('float32')
 # голос героини из ElevenLabs. Ключ подставляет сеть облачной среды, в коде и в репозитории его нет
 EL='https://api.elevenlabs.io/v1/';JESSICA='cgSgspJ2msm6clMCkdW9';ELSEM=Semaphore(2)
-TAG={'happy':'cheerfully','joy':'excited','think':'thoughtful','surprised':'surprised','doubt':'curious','sad':'sad','wink':'playfully','shy':'shyly','pout':'annoyed','smug':'mischievously'}
+TAG={'happy':'sweetly, cheerful','joy':'giggles, delighted','think':'softly','surprised':'amazed, sweetly','doubt':'softly, curious','sad':'softly, sad','wink':'playfully, sweetly','shy':'shyly, sweetly','pout':'pouting, cute','smug':'playful, cute'}
+ELUP,ELTEMPO=2,.98   # подъём тона в полутонах и темп: так голос милее
 def el_req(l):
     x=(l.get('say') or l['text']).replace('*','');m=([l['emo']] if isinstance(l.get('emo'),str) else l.get('emo') or [''])[0]
     return dict(text=(f'[{TAG[m]}] ' if m in TAG else '')+x,model_id='eleven_v3',language_code='ru',voice_settings=dict(stability=.5))
@@ -85,7 +86,9 @@ def el_say(l,k,sr):
         with ELSEM:c=subprocess.run(['curl','-s','-m','90','-o',p+'.part','-w','%{http_code}','-H','Content-Type: application/json','-d',json.dumps(q),EL+f'text-to-speech/{JESSICA}?output_format=mp3_44100_128'],capture_output=True,text=True).stdout
         if c!='200':raise RuntimeError(f'ElevenLabs ответил {c}: '+open(p+'.part',errors='replace').read()[:200] if os.path.exists(p+'.part') else f'ElevenLabs ответил {c}')
         os.replace(p+'.part',p)
-    return np.frombuffer(subprocess.run(['ffmpeg','-v','error','-i',p,'-ac','1','-ar',str(sr),'-f','f32le','-'],capture_output=True,check=True).stdout,'<f4').copy()
+    ff=lambda a,b,**o:np.frombuffer(subprocess.run(['ffmpeg','-v','error',*a,'-ac','1','-ar',str(sr),*b,'-f','f32le','-'],capture_output=True,check=True,**o).stdout,'<f4').copy()
+    y=pitch(ff(['-i',p],[]),ELUP)
+    return ff(['-f','f32le','-ar',str(sr),'-ac','1','-i','-'],['-af',f'atempo={ELTEMPO/2**(ELUP/12):.4f}'],input=y.astype('<f4').tobytes())
 def el_ok(L):
     """хватает ли уже оплаченных кредитов; если тариф разрешает доплату сверх лимита, не пользуемся"""
     need=sum(len(el_req(l)['text']) for l in L if l['who']=='human' and not os.path.exists(el_file(el_req(l),0)))
@@ -138,7 +141,7 @@ def voice_(e,d,jes):
         for o in p.map(work,range(4)):A.update(o)
     t=.35;au=[];bad=[]
     for i,l in enumerate(L):
-        q,y,SR,h=A[i];k=np.where(abs(y)>.015)[0];y=y[max(0,k[0]-1200):k[-1]+3000];y=soft(y,SR) if l['who']=='human' and not jes else y;y=y*(.1*mood(l)[2]/np.sqrt(np.mean(y[abs(y)>.02]**2)))
+        q,y,SR,h=A[i];k=np.where(abs(y)>.015)[0];y=y[max(0,k[0]-1200):k[-1]+3000];y=soft(y,SR) if l['who']=='human' else y;y=y*(.1*mood(l)[2]/np.sqrt(np.mean(y[abs(y)>.02]**2)))
         l['t0'],l['t1']=t,t+len(y)/SR;l['ph']=[[round(a+t,3),round(b+t,3),c,g] for a,b,c,g in align(y,SR,l.get('say') or l['text'])];au.append((t,y));t=l['t1']+.22
         print(('!! ' if q<.75 else '   ')+f'{q:.2f} {l["text"]} => {h}')
         if q<.75:bad.append(i)
