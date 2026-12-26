@@ -96,6 +96,7 @@ def el_ok(L):
     try:u=json.loads(subprocess.run(['curl','-s','-m','30',EL+'user/subscription'],capture_output=True,text=True).stdout);left=u['character_limit']-u['character_count'];pay=u['can_extend_character_limit'] or u['allowed_to_extend_character_limit'] or u['max_credit_limit_extension']
     except Exception as x:print('!! ElevenLabs недоступен, голос запасной:',repr(x)[:150]);return False
     print(f'ElevenLabs: нужно {need}, осталось {left}')
+    if u.get('tier')=='free':print('!! Платный тариф ElevenLabs закончился, голос запасной');return False
     if pay or left<need*1.5:print('!! ElevenLabs не используем (мало кредитов или включена доплата), голос запасной');return False
     return True
 def voice(e,d):
