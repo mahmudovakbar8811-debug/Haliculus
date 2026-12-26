@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """episodes/ID.json -> videos/ID.mp4 и build/ID/sheet.jpg. Запуск: .venv/bin/python make.py ID"""
-import sys,os,json,re,math,subprocess,difflib,numpy as np,cv2,soundfile as sf
+import sys,os,json,re,math,subprocess,difflib,hashlib,numpy as np,cv2,soundfile as sf
 from concurrent.futures import ThreadPoolExecutor
+from threading import Semaphore
+from types import SimpleNamespace
 from PIL import Image,ImageDraw,ImageFont
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 W,H,F,CW,CH=1080,1920,30,940,440   # макет в координатах 1080x1920
@@ -67,7 +69,41 @@ def soft(y,sr):
 def pitch(y,up):
     if not up or not len(y):return y
     m=len(y)+8000;q=int(m/2**(up/12));f=np.fft.rfft(np.pad(y,4000));return (np.fft.irfft(f[:q//2+1],q)*q/m).astype('float32')
+# голос героини из ElevenLabs. Ключ подставляет сеть облачной среды, в коде и в репозитории его нет
+EL='https://api.elevenlabs.io/v1/';JESSICA='cgSgspJ2msm6clMCkdW9';ELSEM=Semaphore(2)
+TAG={'happy':'cheerfully','joy':'excited','think':'thoughtful','surprised':'surprised','doubt':'curious','sad':'sad','wink':'playfully','shy':'shyly','pout':'annoyed','smug':'mischievously'}
+def el_req(l):
+    x=(l.get('say') or l['text']).replace('*','');m=([l['emo']] if isinstance(l.get('emo'),str) else l.get('emo') or [''])[0]
+    return dict(text=(f'[{TAG[m]}] ' if m in TAG else '')+x,model_id='eleven_v3',language_code='ru',voice_settings=dict(stability=.5))
+def el_file(q,k):
+    return 'build/el/'+hashlib.sha256((JESSICA+json.dumps(q,sort_keys=True,ensure_ascii=False)+str(k)).encode()).hexdigest()[:24]+'.mp3'
+def el_say(l,k,sr):
+    """реплика голосом Jessica; готовая запись берётся с диска, второй раз кредиты не тратятся"""
+    q=el_req(l);p=el_file(q,k)
+    if not os.path.exists(p):
+        os.makedirs('build/el',exist_ok=True)
+        with ELSEM:c=subprocess.run(['curl','-s','-m','90','-o',p+'.part','-w','%{http_code}','-H','Content-Type: application/json','-d',json.dumps(q),EL+f'text-to-speech/{JESSICA}?output_format=mp3_44100_128'],capture_output=True,text=True).stdout
+        if c!='200':raise RuntimeError(f'ElevenLabs ответил {c}: '+open(p+'.part',errors='replace').read()[:200] if os.path.exists(p+'.part') else f'ElevenLabs ответил {c}')
+        os.replace(p+'.part',p)
+    return np.frombuffer(subprocess.run(['ffmpeg','-v','error','-i',p,'-ac','1','-ar',str(sr),'-f','f32le','-'],capture_output=True,check=True).stdout,'<f4').copy()
+def el_ok(L):
+    """хватает ли уже оплаченных кредитов; если тариф разрешает доплату сверх лимита, не пользуемся"""
+    need=sum(len(el_req(l)['text']) for l in L if l['who']=='human' and not os.path.exists(el_file(el_req(l),0)))
+    if not need:return True
+    try:u=json.loads(subprocess.run(['curl','-s','-m','30',EL+'user/subscription'],capture_output=True,text=True).stdout);left=u['character_limit']-u['character_count'];pay=u['can_extend_character_limit'] or u['allowed_to_extend_character_limit'] or u['max_credit_limit_extension']
+    except Exception as x:print('!! ElevenLabs недоступен, голос запасной:',repr(x)[:150]);return False
+    print(f'ElevenLabs: нужно {need}, осталось {left}')
+    if pay or left<need*1.5:print('!! ElevenLabs не используем (мало кредитов или включена доплата), голос запасной');return False
+    return True
 def voice(e,d):
+    use=e.get('voice','jessica')=='jessica' and el_ok(e['lines'])
+    if use:
+        try:return voice_(e,d,True)
+        except RuntimeError as x:
+            if 'ElevenLabs' not in str(x):raise
+            print('!!',x,'-> голос запасной для всего ролика')
+    return voice_(e,d,False)
+def voice_(e,d,jes):
     import sherpa_onnx as s
     m='.models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/';a='.models/sherpa-onnx-whisper-base/base-'
     SP={'robot':(5,1.05,0),'human':(4,1.0,3.2)}  # номер голоса, темп, подъём тона в полутонах
@@ -84,9 +120,13 @@ def voice(e,d):
         r=s.OfflineRecognizer.from_whisper(encoder=a+'encoder.int8.onnx',decoder=a+'decoder.int8.onnx',tokens=a+'tokens.txt',language='ru',num_threads=1);o={}
         for i in range(k,len(L),4):
             x=(L[i].get('say') or L[i]['text']).replace('*','');b=(-1,)
-            for _ in range(3):
+            J=jes and L[i]['who']=='human'
+            for tr in range(2 if J else 3):
                 g=s.GenerationConfig();g.sid,v0,up=SP[L[i]['who']];dm=mood(L[i]);v0*=dm[1]*e.get('tempo',1);up+=dm[0];g.speed=v0/2**(up/12);g.num_steps=16;g.extra['lang']='ru'
-                u=t.generate(x,g);y=pitch(np.array(u.samples,dtype='float32'),up)
+                if J:
+                    if b[0]>=.85:break
+                    y=el_say(L[i],tr,t.sample_rate);u=SimpleNamespace(sample_rate=t.sample_rate)
+                else:u=t.generate(x,g);y=pitch(np.array(u.samples,dtype='float32'),up)
                 if not len(y):continue
                 q=r.create_stream();q.accept_waveform(u.sample_rate,y);r.decode_stream(q);h=q.result.text;v=difflib.SequenceMatcher(None,n(x),n(h)).ratio()
                 if v>b[0]:b=(v,y,u.sample_rate,h)
@@ -98,7 +138,7 @@ def voice(e,d):
         for o in p.map(work,range(4)):A.update(o)
     t=.35;au=[];bad=[]
     for i,l in enumerate(L):
-        q,y,SR,h=A[i];k=np.where(abs(y)>.015)[0];y=y[max(0,k[0]-1200):k[-1]+3000];y=soft(y,SR) if l['who']=='human' else y;y=y*(.1*mood(l)[2]/np.sqrt(np.mean(y[abs(y)>.02]**2)))
+        q,y,SR,h=A[i];k=np.where(abs(y)>.015)[0];y=y[max(0,k[0]-1200):k[-1]+3000];y=soft(y,SR) if l['who']=='human' and not jes else y;y=y*(.1*mood(l)[2]/np.sqrt(np.mean(y[abs(y)>.02]**2)))
         l['t0'],l['t1']=t,t+len(y)/SR;l['ph']=[[round(a+t,3),round(b+t,3),c,g] for a,b,c,g in align(y,SR,l.get('say') or l['text'])];au.append((t,y));t=l['t1']+.22
         print(('!! ' if q<.75 else '   ')+f'{q:.2f} {l["text"]} => {h}')
         if q<.75:bad.append(i)

@@ -8,7 +8,7 @@
 ```
 
 - `episodes/ID.json`: сценарий, `videos/ID.mp4`: готовый ролик
-- `make.py`: озвучка (Supertonic 3), проверка речи (Whisper), карточки, субтитры, монтаж (FFmpeg)
+- `make.py`: озвучка (девушка: ElevenLabs, робот и запасной голос: Supertonic 3), проверка речи (Whisper), карточки, субтитры, монтаж (FFmpeg)
 - `anim/`: живая анимация. `stage.js` (скелет, мимика, речь, жесты), `hair.js` (волоски с физикой), `render.cjs` (кадры через Chromium). После правок запустить `anim/build.sh`
 - `assets/`: фоны комнат и кадры для карточек, `scene/scene.py`: 3D-сцена этих комнат для Blender (`bpy`), `scene/vrm/`: модель героини (CC0)
 - `published.json`: журнал публикаций
