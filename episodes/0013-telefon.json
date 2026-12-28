@@ -6,7 +6,7 @@
   {"who":"human","text":"Телефон *пропал*! И он на беззвучном!","emo":["surprised","sad"],"ges":"cheeks","card":{"type":"check","title":"Где я уже искала","items":["Под подушкой","В сумке","В холодильнике"]}},
   {"who":"robot","text":"Зачем ты искала *в холодильнике*?","emo":["doubt","surprised"],"ges":"shrug"},
   {"who":"human","text":"Я была *в отчаянии*! Звоню, а он молчит.","emo":["pout","shy"],"ges":"fists"},
-  {"who":"robot","text":"Он зазвонит *даже на беззвучном*. Нужен компьютер или другой телефон.","emo":["happy","wink"],"ges":"point","card":{"type":"list","title":"Find Hub для Android","items":["Открой Find Hub","Войди в аккаунт Google","Выбери телефон","Включи звук"]}},
+  {"who":"robot","text":"Он зазвонит *даже на беззвучном*. Возьми другой телефон.","emo":["happy","wink"],"ges":"point","card":{"type":"list","title":"Find Hub для Android","items":["Открой Find Hub","Войди в аккаунт Google","Выбери телефон","Включи звук"]}},
   {"who":"human","text":"Нажимаю... Ой, *звенит*! Очень громко!","emo":["think","surprised"],"ges":"hands","card":{"type":"wave","title":"Полная громкость, 5 минут"}},
   {"who":"robot","text":"Работает, если телефон *включён и в сети*.","emo":["happy","think"],"ges":"count1"},
   {"who":"human","text":"А если он *разрядился*?","emo":["doubt","think"],"ges":"chin"},
