@@ -111,7 +111,7 @@ def voice_(e,d,jes):
     import sherpa_onnx as s
     m='.models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/';a='.models/sherpa-onnx-whisper-base/base-'
     SP={'robot':(5,1.05,0),'human':(4,1.0,3.2)}  # номер голоса, темп, подъём тона в полутонах
-    L=e['lines'];n=lambda x:re.sub(r'[^а-яa-z0-9]','',x.lower().replace('ё','е'))
+    L=e['lines'];n=lambda x:re.sub(r'[^а-яa-z0-9]','',re.sub(r'\b(ля|ла|да)([ ,.-]+\1)+\b','',x.lower().replace('ё','е')))   # напев «ля-ля-ля» не сравниваем, только слова
     # голос героини: смесь трёх женских голосов, записан на место номера 4
     b=open(m+'voice.bin','rb').read();f=np.frombuffer(b[48:],'<f4').copy();h=np.frombuffer(b[:48],'<i8');c=int(h[0]*h[1]*h[2])
     for z in(f[:c].reshape(h[:3]),f[c:].reshape(h[3:])):z[4]=.45*z[0]+.30*z[1]+.25*z[3]
