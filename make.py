@@ -25,6 +25,7 @@ def load_ep(i):
         for x in([l['emo']] if isinstance(l.get('emo'),str) else l.get('emo') or []):
             if x not in EMO[l['who']]:die(f'реплика {n}: эмоция {x}')
         if l.get('ges') and l['ges'] not in GES[l['who']]:die(f"реплика {n}: жест {l['ges']}")
+        if '\u0301' not in l.get('say',''):print(f'!! реплика {n}: нет ударений, запустите stress.py')
         if l.get('card'):
             c=l['card'];t=c.get('type')
             if t not in CARDS:die(f'реплика {n}: тип карточки {t}')
@@ -37,7 +38,7 @@ def load_ep(i):
 def align(y,sr,x):
     """где в записи звучит каждая буква: [[начало, конец, звук, громкость], ...] в секундах"""
     C={**dict.fromkeys('аяоёуюиыэе','v'),**dict.fromkeys('сзшжщчцфх','f'),**dict.fromkeys('птк','s'),**dict.fromkeys('бвгдлмнрй','n')};S=[]
-    for c in x.lower().replace('*',''):
+    for c in x.lower().replace('*','').replace('\u0301',''):
         k=C.get(c) or ('p' if c in '.,:!?;—–' else 'n' if c.isalnum() else None)
         if k and not(k=='p' and S and S[-1][1]=='p'):S.append((c if k!='p' else '_',k))
     while S and S[-1][1]=='p':S.pop()
@@ -75,7 +76,8 @@ TAG={'happy':'sweetly, cheerful','joy':'giggles, delighted','think':'softly','su
 ELUP,ELTEMPO=2,.98   # подъём тона в полутонах и темп: так голос милее
 def el_req(l):
     x=(l.get('say') or l['text']).replace('*','');m=([l['emo']] if isinstance(l.get('emo'),str) else l.get('emo') or [''])[0]
-    return dict(text=(f'[{TAG[m]}] ' if m in TAG else '')+x,model_id='eleven_v3',language_code='ru',voice_settings=dict(stability=.5))
+    g=l.get('tone') or TAG.get(m)   # tone: свой тон реплики по-английски, иначе по первой эмоции
+    return dict(text=(f'[{g}] ' if g else '')+x,model_id='eleven_v3',language_code='ru',voice_settings=dict(stability=.5))
 def el_file(q,k):
     return 'build/el/'+hashlib.sha256((JESSICA+json.dumps(q,sort_keys=True,ensure_ascii=False)+str(k)).encode()).hexdigest()[:24]+'.mp3'
 def el_say(l,k,sr):
@@ -111,14 +113,15 @@ def voice_(e,d,jes):
     import sherpa_onnx as s
     m='.models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/';a='.models/sherpa-onnx-whisper-base/base-'
     SP={'robot':(5,1.05,0),'human':(4,1.0,3.2)}  # номер голоса, темп, подъём тона в полутонах
-    L=e['lines'];n=lambda x:re.sub(r'[^а-яa-z0-9]','',re.sub(r'\b(ля|ла|да)([ ,.-]+\1)+\b','',x.lower().replace('ё','е')))   # напев «ля-ля-ля» не сравниваем, только слова
+    L=e['lines'];n=lambda x:re.sub(r'[^а-яa-z0-9]','',re.sub(r'\b(ля|ла|да)([ ,.-]+\1)+\b','',x.lower().replace('\u0301','').replace('ё','е')))   # напев «ля-ля-ля» не сравниваем, только слова
     # голос героини: смесь трёх женских голосов, записан на место номера 4
     b=open(m+'voice.bin','rb').read();f=np.frombuffer(b[48:],'<f4').copy();h=np.frombuffer(b[:48],'<i8');c=int(h[0]*h[1]*h[2])
     for z in(f[:c].reshape(h[:3]),f[c:].reshape(h[3:])):z[4]=.45*z[0]+.30*z[1]+.25*z[3]
     open(d+'/voice.bin','wb').write(b[:48]+f.tobytes())
     # настроение -> прибавка тона, темп, громкость
     MOOD={'shy':(.3,.90,.80),'pout':(-.2,1.03,1.04),'joy':(.9,1.07,1.05),'surprised':(.8,1.05,1),'think':(0,.94,.92),'sad':(-.4,.90,.85),'doubt':(0,.97,.95),'smug':(.1,.96,.97),'wink':(.4,1,1)}
-    mood=lambda l:MOOD.get(([l['emo']] if isinstance(l.get('emo'),str) else l.get('emo') or [''])[0],(0,1,1)) if l['who']=='human' else (0,1,1)
+    mood=lambda l:MOOD.get(([l['emo']] if isinstance(l.get('emo'),str) else l.get('emo') or [''])[0],(0,1,1)) if l['who']=='human' else RMOOD.get(([l['emo']] if isinstance(l.get('emo'),str) else l.get('emo') or [''])[0],(0,1,1))
+    RMOOD={'happy':(.2,1.02,1),'joy':(.6,1.05,1.03),'surprised':(.6,1.04,1),'think':(-.2,.95,.96),'doubt':(-.2,.96,.97),'sad':(-.6,.92,.92),'wink':(.3,1,1)}   # робот: те же приёмы, но слабее
     def work(k):
         t=s.OfflineTts(s.OfflineTtsConfig(model=s.OfflineTtsModelConfig(supertonic=s.OfflineTtsSupertonicModelConfig(duration_predictor=m+'duration_predictor.int8.onnx',text_encoder=m+'text_encoder.int8.onnx',vector_estimator=m+'vector_estimator.int8.onnx',vocoder=m+'vocoder.int8.onnx',tts_json=m+'tts.json',unicode_indexer=m+'unicode_indexer.bin',voice_style=d+'/voice.bin'),num_threads=1)))
         r=s.OfflineRecognizer.from_whisper(encoder=a+'encoder.int8.onnx',decoder=a+'decoder.int8.onnx',tokens=a+'tokens.txt',language='ru',num_threads=1);o={}
