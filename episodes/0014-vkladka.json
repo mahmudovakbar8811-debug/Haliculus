@@ -6,7 +6,7 @@
   {"who":"human","text":"Нет-нет-нет! Я закрыла *не ту вкладку*!","emo":["surprised","sad"],"ges":"cheeks","card":{"type":"big","value":"УПС!","label":"Вкладка закрыта","chips":["доклад","билеты","котики"]}},
   {"who":"robot","text":"Спокойно. Нажми *три кнопки*.","emo":["happy","wink"],"ges":"count3"},
   {"who":"human","text":"Какие? *Паника, слёзы и чай*?","emo":["pout","doubt"],"ges":"hands"},
-  {"who":"robot","text":"*Контрол, шифт и английская тэ*. Одновременно.","emo":["happy","think"],"ges":"point","card":{"type":"big","value":"Ctrl Shift T","label":"На Mac: Cmd Shift T","chips":["Chrome","Windows","Mac"]}},
+  {"who":"robot","text":"Смотри *на карточку сверху*. Нажми их одновременно.","emo":["happy","think"],"ges":"point","card":{"type":"big","value":"Ctrl Shift T","label":"На Mac: Cmd Shift T","chips":["Chrome","Windows","Mac"]}},
   {"who":"human","text":"Вернулась! *Ты волшебник*!","emo":["joy","surprised"],"ges":"clap"},
   {"who":"robot","text":"Нажми ещё раз. Вернётся *предыдущая вкладка*.","emo":["happy","wink"],"ges":"count2","card":{"type":"list","title":"Возвращаются по одной","items":["Нажал раз: доклад","Нажал два: билеты","Нажал три: котики"]}},
   {"who":"human","text":"Ещё, ещё, ещё... Ой. *Их уже сорок*.","emo":["smug","shy"],"ges":"fists"},
