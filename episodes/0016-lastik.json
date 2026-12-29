@@ -6,7 +6,7 @@
   {"who":"human","text":"Идеальное фото! Но сзади *дядя с шаурмой*!","emo":["joy","surprised"],"ges":"cheeks","card":{"type":"check","title":"На фото попали","items":["Я, красивая","Море и закат","Дядя с шаурмой"]}},
   {"who":"robot","text":"По-моему, он *украшает кадр*.","emo":["wink","happy"],"ges":"shrug"},
   {"who":"human","text":"Он смотрит в камеру *лучше меня*!","emo":["pout","sad"],"ges":"cross"},
-  {"who":"robot","text":"Открой Гугл Фото. Там есть *волшебный ластик*.","emo":["happy","think"],"ges":"point","card":{"type":"list","title":"Google Фото","items":["Открой снимок","Нажми «Изменить»","Волшебный ластик","Обведи и сотри"]}},
+  {"who":"robot","text":"Смотри на карточку. Там есть *волшебный ластик*.","emo":["happy","think"],"ges":"point","card":{"type":"list","title":"Google Фото","items":["Открой снимок","Нажми «Изменить»","Волшебный ластик","Обведи и сотри"]}},
   {"who":"human","text":"Обвожу дядю... *Он исчез*! А это платно?","emo":["surprised","joy"],"ges":"wave"},
   {"who":"robot","text":"Нет. *Подписка не нужна*.","emo":["happy","wink"],"ges":"open","card":{"type":"big","value":"0 ₽","label":"Подписка не нужна","chips":["Android","iPhone"]}},
   {"who":"human","text":"Ой, а шаурма *осталась висеть в воздухе*!","emo":["surprised","doubt"],"ges":"point"},
