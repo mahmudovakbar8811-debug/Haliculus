@@ -6,7 +6,7 @@
   {"who":"human","text":"Смотри, я *сфоткала экран* телефоном!","emo":["smug","joy"],"ges":"point","tone":"proud, cute","card":{"type":"compare","left":"НА ФОТО ВИДНО","right":"НЕ ВИДНО","left_items":["Полоски","Палец","Моё отражение"],"right_items":["Сам текст"]},"say":"Смотри́, я сфо́ткала экра́н телефо́ном!"},
   {"who":"robot","text":"Я вижу полоски и *твой палец*.","emo":["doubt","wink"],"ges":"shrug","say":"Я ви́жу поло́ски и твой па́лец."},
   {"who":"human","text":"Это *художественный снимок*!","emo":["pout","shy"],"ges":"cross","tone":"offended, pouting, cute","say":"Э́то худо́жественный сни́мок!"},
-  {"who":"robot","text":"Нажми три кнопки и *обведи нужное*.","emo":["happy","think"],"ges":"count3","card":{"type":"big","value":"Win Shift S","label":"Снимок части экрана","chips":["обведи","вставь Ctrl + V"]},"say":"Нажми́ три кно́пки и обведи́ ну́жное."},
+  {"who":"robot","text":"Нажми три кнопки и *обведи нужное*.","emo":["happy","think"],"ges":"count3","card":{"type":"big","value":"Win Shift S","label":"Снимок части экрана","chips":["обведи","Ctrl + V"]},"say":"Нажми́ три кно́пки и обведи́ ну́жное."},
   {"who":"human","text":"Экран потемнел... *Я его сломала*?","emo":["surprised","sad"],"ges":"cheeks","tone":"scared, worried question","say":"Экра́н потемне́л... Я его́ слома́ла?"},
   {"who":"robot","text":"Нет. Он ждёт, *что ты выберешь*.","emo":["happy","wink"],"ges":"open","say":"Нет. Он ждёт, что ты вы́берешь."},
   {"who":"human","text":"Обвожу котика! *Какой чёткий*!","emo":["joy","surprised"],"ges":"clap","tone":"delighted, amazed","say":"Обвожу́ ко́тика! Како́й чёткий!"},
